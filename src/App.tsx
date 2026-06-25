@@ -235,6 +235,7 @@ export default function App() {
 
   // Mobile Sidebar State
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+  const [showMobile3DPreview, setShowMobile3DPreview] = useState(false);
 
   // Firebase State
   const [firebaseConfig, setFirebaseConfig] = useState<FirebaseConfig>(() => {
@@ -4284,10 +4285,90 @@ export default function App() {
           {activeTab === 'boq-builder' && (
             <div className="space-y-6">
               
+              {/* Sticky 3D Preview Bar for Mobile */}
+              <div className="lg:hidden sticky top-0 z-30 bg-white/95 dark:bg-card-dark/95 backdrop-blur border border-slate-200 dark:border-slate-800 rounded-xl p-3 shadow-md mb-1 space-y-2 transition-all">
+                <div className="flex justify-between items-center">
+                  <div className="flex items-center gap-2">
+                    <span className="p-1.5 rounded bg-accent/15 text-accent">
+                      <Calculator className="h-4 w-4" />
+                    </span>
+                    <div>
+                      <h4 className="font-extrabold text-xs text-slate-800 dark:text-white leading-tight">
+                        {templates.find(t => t.id === selectedTemplateId)?.name || 'ตู้บิ้วอิน'}
+                      </h4>
+                      <p className="text-[9px] text-slate-400 mt-0.5">
+                        ขนาด: {width}x{height}x{depth} มม. | ขั้นตอน {wizardStep}/5
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right flex items-center gap-3">
+                    <div>
+                      <span className="text-[8px] text-slate-400 block font-extrabold uppercase">ราคารวมภาษี</span>
+                      <span className="font-mono font-black text-xs text-accent">
+                        {costBreakdown ? costBreakdown.grandTotal.toLocaleString() : 0} ฿
+                      </span>
+                    </div>
+                    <button 
+                      onClick={() => setShowMobile3DPreview(!showMobile3DPreview)}
+                      className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-850 px-2 py-1 rounded text-[9px] font-bold text-slate-700 dark:text-slate-300 transition-all border dark:border-slate-800"
+                    >
+                      {showMobile3DPreview ? 'ซ่อน 3D ▲' : 'ดู 3D ▼'}
+                    </button>
+                  </div>
+                </div>
+
+                {showMobile3DPreview && (
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
+                    <WardrobeViewer 
+                      width={width}
+                      height={height}
+                      depth={depth}
+                      numDrawers={numDrawers}
+                      numDoors={numDoors}
+                      numShelves={numShelves}
+                      woodColor={materials.find(m => m.id === selectedMainMaterialId)?.texture || '#D4AF37'}
+                      materialName={materials.find(m => m.id === selectedMainMaterialId)?.name || 'HMR'}
+                    />
+                  </div>
+                )}
+              </div>
+
               {/* Wizard Steps Bar & Actions */}
               <div className="bg-white dark:bg-card-dark rounded-xl p-4 border border-slate-200 dark:border-slate-800/80 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
-                {/* Wizard steps bubbles */}
-                <div className="flex items-center gap-1.5 md:gap-3 flex-wrap">
+                
+                {/* Mobile version of steps navigation bar */}
+                <div className="flex lg:hidden items-center justify-between w-full border-b border-slate-100 dark:border-slate-800 pb-3 mb-1">
+                  <div className="flex items-center gap-1.5">
+                    {[1, 2, 3, 4, 5].map((num) => (
+                      <button
+                        key={num}
+                        onClick={() => setWizardStep(num)}
+                        className={`h-7 w-7 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
+                          wizardStep === num
+                            ? 'bg-accent text-primary font-black shadow-luxury'
+                            : wizardStep > num
+                              ? 'bg-success/20 text-success'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {wizardStep > num ? '✓' : num}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[8px] text-slate-400 font-bold block uppercase">ขั้นตอนปัจจุบัน</span>
+                    <span className="text-xs font-black text-slate-800 dark:text-white">
+                      {wizardStep === 1 ? '1. เลือกแบบ' :
+                       wizardStep === 2 ? '2. กำหนดขนาด' :
+                       wizardStep === 3 ? '3. วัสดุ & อุปกรณ์' :
+                       wizardStep === 4 ? '4. ตรวจสอบ BOQ' :
+                       '5. สรุปราคา'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Desktop version of steps navigation bar */}
+                <div className="hidden lg:flex items-center gap-1.5 md:gap-3 flex-wrap">
                   {[
                     { num: 1, name: 'เลือกแบบ' },
                     { num: 2, name: 'กำหนดขนาด' },
