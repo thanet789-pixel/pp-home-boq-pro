@@ -9,7 +9,7 @@ import {
   Sofa, Refrigerator, Lamp, Home, DoorOpen, Scissors, Box, Key, Coffee, Ruler, Layout, Briefcase, Heart, Star, Shield, Trophy, Flame, GlassWater, Palette, Brush, Compass, Lightbulb, Smile,
   Upload, Link2, Warehouse, DoorClosed, Columns, Grid, Table, List, Sliders, HardHat, Inbox, Disc, Package, Sun, Scale, Image, Folder, Award, Activity,
   FolderKanban, Search, Calendar, MapPin, Eye, Users, PhoneCall, MailPlus, Copy, Map, Navigation, Phone, Mail, ExternalLink, Printer,
-  Cloud, Database, Wifi, WifiOff
+  Cloud, Database, Wifi, WifiOff, LayoutDashboard
 } from 'lucide-react';
 
 
@@ -550,7 +550,7 @@ export default function App() {
         />
 
         {/* Dynamic Inner Views */}
-        <main className="flex-1 overflow-y-auto p-6">
+        <main className="flex-1 overflow-y-auto p-6 pb-24 lg:pb-6">
           
           {/* TABS: DASHBOARD VIEW */}
           {activeTab === 'dashboard' && (
@@ -5717,6 +5717,49 @@ export default function App() {
           )}
 
         </main>
+      </div>
+
+      {/* Bottom Navigation Bar for Mobile */}
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-card-dark border-t border-slate-200 dark:border-slate-800 px-6 py-2 flex justify-around items-center shadow-lg transition-colors duration-200">
+        <button 
+          onClick={() => setActiveTab('dashboard')}
+          className={`flex flex-col items-center gap-1 text-[10px] font-extrabold transition-all duration-150 ${
+            activeTab === 'dashboard' ? 'text-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+          }`}
+        >
+          <LayoutDashboard className="h-5 w-5" />
+          <span>Home</span>
+        </button>
+        <button 
+          onClick={() => setActiveTab('projects')}
+          className={`flex flex-col items-center gap-1 text-[10px] font-extrabold transition-all duration-150 ${
+            activeTab === 'projects' ? 'text-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+          }`}
+        >
+          <FolderKanban className="h-5 w-5" />
+          <span>โครงการ</span>
+        </button>
+        <button 
+          onClick={() => {
+            setActiveTab('boq-builder');
+            setWizardStep(4);
+          }}
+          className={`flex flex-col items-center gap-1 text-[10px] font-extrabold transition-all duration-150 ${
+            activeTab === 'boq-builder' ? 'text-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+          }`}
+        >
+          <Calculator className="h-5 w-5" />
+          <span>BOQ Builder</span>
+        </button>
+        <button 
+          onClick={() => setActiveTab('customers')}
+          className={`flex flex-col items-center gap-1 text-[10px] font-extrabold transition-all duration-150 ${
+            activeTab === 'customers' ? 'text-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+          }`}
+        >
+          <Users className="h-5 w-5" />
+          <span>ลูกค้า</span>
+        </button>
       </div>
 
       {/* COMMAND PALETTE POPUP */}
