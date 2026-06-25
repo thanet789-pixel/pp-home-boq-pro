@@ -233,6 +233,9 @@ export default function App() {
   const [editingReport, setEditingReport] = useState<BusinessReport | null>(null);
   const [isCreatingReport, setIsCreatingReport] = useState(false);
 
+  // Mobile Sidebar State
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
   // Firebase State
   const [firebaseConfig, setFirebaseConfig] = useState<FirebaseConfig>(() => {
     try {
@@ -508,12 +511,23 @@ export default function App() {
         activeTab={activeTab} 
         setActiveTab={(tab) => {
           setActiveTab(tab);
+          setIsSidebarOpen(false); // Close sidebar on click on mobile
           // Auto-reset steps if navigating to BOQ builder
           if (tab === 'boq-builder') setWizardStep(4);
         }} 
         darkMode={darkMode} 
         setDarkMode={setDarkMode} 
+        isOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
       />
+
+      {/* Backdrop overlay for mobile */}
+      {isSidebarOpen && (
+        <div 
+          className="fixed inset-0 z-40 bg-slate-950/60 backdrop-blur-sm lg:hidden"
+          onClick={() => setIsSidebarOpen(false)}
+        />
+      )}
 
       {/* Main Workspace Frame */}
       <div className="flex-1 flex flex-col overflow-hidden">
@@ -532,6 +546,7 @@ export default function App() {
             'การตั้งค่าระบบ'
           }
           onSearchClick={() => setShowCommandPalette(true)}
+          onMenuClick={() => setIsSidebarOpen(true)}
         />
 
         {/* Dynamic Inner Views */}

@@ -2,7 +2,8 @@ import React from 'react';
 import { 
   LayoutDashboard, FolderKanban, Users2, Layers, Wrench, 
   Settings2, ReceiptText, BarChart3, Settings, Moon, Sun, 
-  HelpCircle, Sparkles, BookOpen, Calculator, CircleDollarSign
+  HelpCircle, Sparkles, BookOpen, Calculator, CircleDollarSign,
+  X
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -10,9 +11,11 @@ interface SidebarProps {
   setActiveTab: (tab: string) => void;
   darkMode: boolean;
   setDarkMode: (val: boolean) => void;
+  isOpen: boolean;
+  onClose: () => void;
 }
 
-export default function Sidebar({ activeTab, setActiveTab, darkMode, setDarkMode }: SidebarProps) {
+export default function Sidebar({ activeTab, setActiveTab, darkMode, setDarkMode, isOpen, onClose }: SidebarProps) {
   const menuItems = [
     { id: 'dashboard', name: 'Dashboard', icon: LayoutDashboard },
     { id: 'projects', name: 'โครงการ', icon: FolderKanban },
@@ -28,19 +31,29 @@ export default function Sidebar({ activeTab, setActiveTab, darkMode, setDarkMode
   ];
 
   return (
-    <aside className="w-64 flex-shrink-0 bg-primary dark:bg-primary-dark text-slate-300 flex flex-col justify-between border-r border-slate-800 transition-colors duration-200">
+    <aside className={`w-64 flex-shrink-0 bg-primary dark:bg-primary-dark text-slate-300 flex flex-col justify-between border-r border-slate-800 transition-all duration-300 ease-in-out fixed lg:static inset-y-0 left-0 z-50 lg:translate-x-0 ${
+      isOpen ? 'translate-x-0' : '-translate-x-full'
+    }`}>
       <div>
         {/* Brand / Logo */}
-        <div className="p-6 border-b border-slate-800 flex items-center gap-3">
-          <img 
-            src="/logo.png" 
-            alt="PP HOME BOQ PRO Logo" 
-            className="h-10 w-10 rounded-lg border border-accent/40 shadow-luxury object-cover"
-          />
-          <div>
-            <h1 className="font-extrabold text-base tracking-tight text-white">PP HOME</h1>
-            <span className="text-xs text-accent font-semibold tracking-widest block -mt-1">BOQ PRO</span>
+        <div className="p-6 border-b border-slate-800 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <img 
+              src="/logo.png" 
+              alt="PP HOME BOQ PRO Logo" 
+              className="h-10 w-10 rounded-lg border border-accent/40 shadow-luxury object-cover"
+            />
+            <div>
+              <h1 className="font-extrabold text-base tracking-tight text-white">PP HOME</h1>
+              <span className="text-xs text-accent font-semibold tracking-widest block -mt-1">BOQ PRO</span>
+            </div>
           </div>
+          <button 
+            onClick={onClose}
+            className="lg:hidden text-slate-400 hover:text-white p-1 rounded-lg hover:bg-slate-800 transition-colors"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
 
         {/* Navigation Menu */}

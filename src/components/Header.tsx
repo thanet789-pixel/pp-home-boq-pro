@@ -1,19 +1,26 @@
 import React from 'react';
-import { Search, Bell, HelpCircle, ChevronDown, Sparkles } from 'lucide-react';
+import { Search, Bell, HelpCircle, ChevronDown, Sparkles, Menu } from 'lucide-react';
 
 interface HeaderProps {
   title: string;
   onSearchClick?: () => void;
+  onMenuClick?: () => void;
 }
 
-export default function Header({ title, onSearchClick }: HeaderProps) {
+export default function Header({ title, onSearchClick, onMenuClick }: HeaderProps) {
   return (
     <header className="h-16 bg-white dark:bg-card-dark border-b border-slate-200 dark:border-slate-800/80 px-6 flex items-center justify-between transition-colors duration-200">
       {/* Title / Breadcrumbs */}
       <div className="flex items-center gap-2">
-        <h2 className="text-lg font-bold text-slate-800 dark:text-white">{title}</h2>
-        <span className="text-slate-300 dark:text-slate-700">|</span>
-        <span className="text-xs text-slate-500 dark:text-slate-400 font-medium">Enterprise Estimation Workspace</span>
+        <button 
+          onClick={onMenuClick}
+          className="lg:hidden text-slate-500 dark:text-slate-450 hover:text-slate-800 dark:hover:text-white p-1 rounded-lg border border-slate-200 dark:border-slate-800 mr-1"
+        >
+          <Menu className="h-5 w-5" />
+        </button>
+        <h2 className="text-base md:text-lg font-bold text-slate-800 dark:text-white truncate max-w-[120px] sm:max-w-none">{title}</h2>
+        <span className="text-slate-300 dark:text-slate-700 hidden sm:inline">|</span>
+        <span className="text-[10px] md:text-xs text-slate-500 dark:text-slate-400 font-medium hidden sm:inline">Enterprise Estimation Workspace</span>
       </div>
 
       {/* Global Actions */}
@@ -21,11 +28,11 @@ export default function Header({ title, onSearchClick }: HeaderProps) {
         {/* Command Search Bar */}
         <button 
           onClick={onSearchClick}
-          className="flex items-center gap-3 bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800/50 dark:hover:bg-slate-800 px-4 py-2 rounded-lg text-slate-400 dark:text-slate-500 text-xs transition-all w-60 border border-transparent hover:border-slate-300/40 dark:hover:border-slate-700"
+          className="hidden sm:flex items-center gap-3 bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-800/50 dark:hover:bg-slate-800 px-4 py-2 rounded-lg text-slate-400 dark:text-slate-500 text-xs transition-all w-40 md:w-60 border border-transparent hover:border-slate-300/40 dark:hover:border-slate-700"
         >
           <Search className="h-4 w-4" />
-          <span className="flex-grow text-left">ค้นหาด่วน... (Search)</span>
-          <kbd className="bg-white dark:bg-slate-900 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-800 font-mono text-[10px] font-bold text-slate-500">
+          <span className="flex-grow text-left hidden md:inline">ค้นหาด่วน... (Search)</span>
+          <kbd className="bg-white dark:bg-slate-900 px-1.5 py-0.5 rounded border border-slate-200 dark:border-slate-800 font-mono text-[10px] font-bold text-slate-500 hidden md:inline">
             ⌘ K
           </kbd>
         </button>
