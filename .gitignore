@@ -1,0 +1,56 @@
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Diagnostic reports
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+
+# Dependency directories
+node_modules/
+jspm_packages/
+
+# Dist/Build outputs
+dist/
+dist-ssr/
+*.local
+
+# IDEs and editors
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+.eslintcache
+
+# Local env files
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+
+# OS Files
+.DS_Store
+Thumbs.db
+
+# Antigravity agents custom folders
+.agents/
+.system_generated/
+check_settings.py
+list_settings_headers.py
+fix_jsx.py
+fix_jsx2.py
+patch_firebase_ui.py
+add_measurement_id.py
+compare_files.py
+inspect_reconstructed.py
+reconstruct.py
+check_assembled.py
+scan_history.py
