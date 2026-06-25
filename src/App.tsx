@@ -5720,11 +5720,11 @@ export default function App() {
       </div>
 
       {/* Bottom Navigation Bar for Mobile */}
-      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white dark:bg-card-dark border-t border-slate-200 dark:border-slate-800 px-6 py-2 flex justify-around items-center shadow-lg transition-colors duration-200">
+      <div className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-slate-950 dark:bg-slate-950 border-t border-slate-900 dark:border-slate-900 px-6 py-2 flex justify-around items-center shadow-lg transition-colors duration-200">
         <button 
           onClick={() => setActiveTab('dashboard')}
           className={`flex flex-col items-center gap-1 text-[10px] font-extrabold transition-all duration-150 ${
-            activeTab === 'dashboard' ? 'text-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+            activeTab === 'dashboard' ? 'text-accent' : 'text-slate-500 hover:text-slate-300'
           }`}
         >
           <LayoutDashboard className="h-5 w-5" />
@@ -5733,7 +5733,7 @@ export default function App() {
         <button 
           onClick={() => setActiveTab('projects')}
           className={`flex flex-col items-center gap-1 text-[10px] font-extrabold transition-all duration-150 ${
-            activeTab === 'projects' ? 'text-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+            activeTab === 'projects' ? 'text-accent' : 'text-slate-500 hover:text-slate-300'
           }`}
         >
           <FolderKanban className="h-5 w-5" />
@@ -5745,7 +5745,7 @@ export default function App() {
             setWizardStep(4);
           }}
           className={`flex flex-col items-center gap-1 text-[10px] font-extrabold transition-all duration-150 ${
-            activeTab === 'boq-builder' ? 'text-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+            activeTab === 'boq-builder' ? 'text-accent' : 'text-slate-500 hover:text-slate-300'
           }`}
         >
           <Calculator className="h-5 w-5" />
@@ -5754,7 +5754,7 @@ export default function App() {
         <button 
           onClick={() => setActiveTab('customers')}
           className={`flex flex-col items-center gap-1 text-[10px] font-extrabold transition-all duration-150 ${
-            activeTab === 'customers' ? 'text-accent' : 'text-slate-400 hover:text-slate-600 dark:hover:text-slate-300'
+            activeTab === 'customers' ? 'text-accent' : 'text-slate-500 hover:text-slate-300'
           }`}
         >
           <Users className="h-5 w-5" />
