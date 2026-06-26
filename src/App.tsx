@@ -237,6 +237,61 @@ export default function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [showMobile3DPreview, setShowMobile3DPreview] = useState(false);
 
+  // Load BOQ configurations when selectedProjectId changes
+  useEffect(() => {
+    if (!selectedProjectId) return;
+    const proj = projects.find(p => p.id === selectedProjectId);
+    if (proj && proj.templateId) {
+      setSelectedTemplateId(proj.templateId);
+      if (proj.width) setWidth(proj.width);
+      if (proj.height) setHeight(proj.height);
+      if (proj.depth) setDepth(proj.depth);
+      if (proj.numDrawers !== undefined) setNumDrawers(proj.numDrawers);
+      if (proj.numDoors !== undefined) setNumDoors(proj.numDoors);
+      if (proj.numShelves !== undefined) setNumShelves(proj.numShelves);
+      if (proj.mainMaterialId) setSelectedMainMaterialId(proj.mainMaterialId);
+      if (proj.backMaterialId) setSelectedBackMaterialId(proj.backMaterialId);
+      if (proj.hardwareQuantities) setHardwareQuantities(proj.hardwareQuantities);
+      if (proj.profitMargin !== undefined) setProfitMargin(proj.profitMargin);
+      if (proj.discount !== undefined) setDiscount(proj.discount);
+    }
+  }, [selectedProjectId]);
+
+  // Save current BOQ configurations back to the active project
+  const handleSaveBOQToProject = () => {
+    if (!selectedProjectId) {
+      alert('กรุณาเลือกโครงการที่ต้องการเชื่อมโยงก่อนทำการบันทึก');
+      return;
+    }
+    const updatedProjects = projects.map(p => {
+      if (p.id === selectedProjectId) {
+        const updated = {
+          ...p,
+          templateId: selectedTemplateId,
+          width,
+          height,
+          depth,
+          numDrawers,
+          numDoors,
+          numShelves,
+          mainMaterialId: selectedMainMaterialId,
+          backMaterialId: selectedBackMaterialId,
+          hardwareQuantities,
+          profitMargin,
+          discount
+        };
+        if (firebaseDb) {
+          uploadToFirestore(firebaseDb, 'projects', p.id, updated)
+            .catch(err => console.error('Firestore save project failed:', err));
+        }
+        return updated;
+      }
+      return p;
+    });
+    setProjects(updatedProjects);
+    alert('บันทึกรายละเอียด BOQ ลงในโครงข่ายโครงการเรียบร้อยแล้ว!');
+  };
+
   // Firebase State
   const [firebaseConfig, setFirebaseConfig] = useState<FirebaseConfig>(() => {
     try {
@@ -4400,7 +4455,10 @@ export default function App() {
 
                 {/* Right Action buttons */}
                 <div className="flex items-center gap-2">
-                  <button className="flex items-center gap-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all">
+                  <button 
+                    onClick={handleSaveBOQToProject}
+                    className="flex items-center gap-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all"
+                  >
                     <Save className="h-3.5 w-3.5" /> บันทึกชั่วคราว
                   </button>
                   

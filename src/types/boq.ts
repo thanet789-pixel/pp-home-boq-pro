@@ -120,6 +120,19 @@ export interface Project {
   roomName: string;
   status: 'draft' | 'approved' | 'sent';
   createdAt: string;
+  // Sizing and parameters for BOQ (optional)
+  templateId?: string;
+  width?: number;
+  height?: number;
+  depth?: number;
+  numDrawers?: number;
+  numDoors?: number;
+  numShelves?: number;
+  mainMaterialId?: string;
+  backMaterialId?: string;
+  hardwareQuantities?: Record<string, number>;
+  profitMargin?: number;
+  discount?: number;
 }
 
 export interface Customer {

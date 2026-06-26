@@ -539,7 +539,19 @@ export const mockProjects: Project[] = [
     customerName: 'คุณภัทรินทร์ สมบูรณ์ทรัพย์',
     roomName: 'ห้องนอนใหญ่ (Master Bedroom)',
     status: 'draft',
-    createdAt: '2026-06-25T09:00:00Z'
+    createdAt: '2026-06-25T09:00:00Z',
+    templateId: 'tpl-wardrobe-4d',
+    width: 3600,
+    height: 2700,
+    depth: 600,
+    numDrawers: 4,
+    numDoors: 4,
+    numShelves: 6,
+    mainMaterialId: 'mat-hmr-16-oak',
+    backMaterialId: 'mat-hmr-6-white',
+    hardwareQuantities: { 'hw-hinge-hafele': 16, 'hw-slide-soft': 4, 'hw-handle-gold': 8 },
+    profitMargin: 35,
+    discount: 5000
   },
   {
     id: 'prj-002',
@@ -548,7 +560,19 @@ export const mockProjects: Project[] = [
     customerName: 'คุณเอกชัย ตระกูลไทย',
     roomName: 'ห้องครัว (Kitchen Room)',
     status: 'sent',
-    createdAt: '2026-06-24T14:30:00Z'
+    createdAt: '2026-06-24T14:30:00Z',
+    templateId: 'tpl-kitchen-counter',
+    width: 2400,
+    height: 850,
+    depth: 600,
+    numDrawers: 3,
+    numDoors: 3,
+    numShelves: 2,
+    mainMaterialId: 'mat-hmr-16-teak',
+    backMaterialId: 'mat-hmr-6-white',
+    hardwareQuantities: { 'hw-hinge-hafele': 6, 'hw-slide-soft': 3, 'hw-handle-gold': 6 },
+    profitMargin: 40,
+    discount: 2000
   }
 ];
 
