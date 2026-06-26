@@ -133,6 +133,7 @@ export interface Project {
   hardwareQuantities?: Record<string, number>;
   profitMargin?: number;
   discount?: number;
+  boqItems?: BOQItem[];
 }
 
 export interface Customer {

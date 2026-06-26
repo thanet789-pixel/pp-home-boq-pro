@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   Plus, Trash2, Edit2, Download, Save, ArrowLeft, ArrowRight, 
   Sparkles, Check, CheckCircle2, CircleDollarSign, Percent, 
@@ -237,12 +237,21 @@ export default function App() {
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [showMobile3DPreview, setShowMobile3DPreview] = useState(false);
 
+  const lastLoadedProjectId = useRef<string | null>(null);
+
+  // Manual BOQ Item Edit/Add State
+  const [isEditingBOQItem, setIsEditingBOQItem] = useState(false);
+  const [activeBOQItem, setActiveBOQItem] = useState<BOQItem | null>(null);
+
   // Load BOQ configurations when selectedProjectId changes
   useEffect(() => {
     if (!selectedProjectId) return;
     const proj = projects.find(p => p.id === selectedProjectId);
-    if (proj && proj.templateId) {
-      setSelectedTemplateId(proj.templateId);
+    if (proj) {
+      if (proj.boqItems) {
+        lastLoadedProjectId.current = proj.id;
+      }
+      setSelectedTemplateId(proj.templateId || 'tpl-wardrobe-4d');
       if (proj.width) setWidth(proj.width);
       if (proj.height) setHeight(proj.height);
       if (proj.depth) setDepth(proj.depth);
@@ -254,6 +263,10 @@ export default function App() {
       if (proj.hardwareQuantities) setHardwareQuantities(proj.hardwareQuantities);
       if (proj.profitMargin !== undefined) setProfitMargin(proj.profitMargin);
       if (proj.discount !== undefined) setDiscount(proj.discount);
+      
+      if (proj.boqItems) {
+        setBoqItems(proj.boqItems);
+      }
     }
   }, [selectedProjectId]);
 
@@ -278,7 +291,8 @@ export default function App() {
           backMaterialId: selectedBackMaterialId,
           hardwareQuantities,
           profitMargin,
-          discount
+          discount,
+          boqItems
         };
         if (firebaseDb) {
           uploadToFirestore(firebaseDb, 'projects', p.id, updated)
@@ -289,7 +303,27 @@ export default function App() {
       return p;
     });
     setProjects(updatedProjects);
-    alert('บันทึกรายละเอียด BOQ ลงในโครงข่ายโครงการเรียบร้อยแล้ว!');
+    alert('บันทึกรายละเอียด BOQ ลงในโครงการเรียบร้อยแล้ว!');
+  };
+
+  // Manual CRUD Handlers for BOQ Items
+  const handleDeleteBOQItem = (itemId: string) => {
+    if (confirm('คุณต้องการลบรายการนี้ออกจาก BOQ ใช่หรือไม่?')) {
+      setBoqItems(prev => prev.filter(item => item.id !== itemId));
+    }
+  };
+
+  const handleSaveBOQItem = (item: BOQItem) => {
+    setBoqItems(prev => {
+      const exists = prev.some(i => i.id === item.id);
+      if (exists) {
+        return prev.map(i => i.id === item.id ? item : i);
+      } else {
+        return [...prev, item];
+      }
+    });
+    setIsEditingBOQItem(false);
+    setActiveBOQItem(null);
   };
 
   // Firebase State
@@ -472,8 +506,11 @@ export default function App() {
       discount
     );
 
-    setBoqItems(items);
-    setCostBreakdown(breakdown);
+    if (lastLoadedProjectId.current === selectedProjectId) {
+      lastLoadedProjectId.current = null;
+    } else {
+      setBoqItems(items);
+    }
 
     // 4. Run cutting layout sheet optimization
     const sheetsResult = optimizeSheets(generatedPanels, 1220, 2440);
@@ -483,9 +520,50 @@ export default function App() {
     width, height, depth, 
     numDoors, numDrawers, numShelves, 
     selectedMainMaterialId, selectedBackMaterialId, 
-    hardwareQuantities, formulas, profitMargin, discount, 
+    hardwareQuantities, formulas, 
     materials, hardwareList
   ]);
+
+  // Recalculate Pricing Cost Breakdown whenever BOQ Items, Profit Margin, or Discount changes
+  useEffect(() => {
+    if (boqItems.length === 0) return;
+    
+    let materialCost = 0;
+    let hardwareCost = 0;
+    let laborCost = 0;
+    let serviceCost = 0;
+    
+    boqItems.forEach(item => {
+      if (item.type === 'material') materialCost += item.totalPrice;
+      else if (item.type === 'hardware') hardwareCost += item.totalPrice;
+      else if (item.type === 'labor') laborCost += item.totalPrice;
+      else if (item.type === 'service') serviceCost += item.totalPrice;
+    });
+
+    const subTotal = materialCost + hardwareCost + laborCost + serviceCost;
+    const profitAmount = (subTotal * profitMargin) / 100;
+    const preVatTotal = subTotal + profitAmount - discount;
+    const vatAmount = (preVatTotal * 7) / 100;
+    const grandTotal = preVatTotal + vatAmount;
+
+    setCostBreakdown({
+      materialCost,
+      hardwareCost,
+      laborCost,
+      machineCost: 0,
+      installationCost: 0,
+      transportationCost: 0,
+      paintingCost: 0,
+      overheadCost: 0,
+      subTotal,
+      profitMargin,
+      profitAmount,
+      vatRate: 7,
+      vatAmount,
+      discount,
+      grandTotal
+    });
+  }, [boqItems, profitMargin, discount]);
 
   // Template select mapper
   const handleSelectTemplate = (tplId: string) => {
@@ -5222,7 +5300,26 @@ export default function App() {
                               placeholder="ค้นหารายการ..."
                               className="bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg px-3 py-1.5 text-xs w-full md:w-56 focus:outline-none dark:text-white"
                             />
-                            <button className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 dark:bg-slate-900 dark:border-slate-800 px-3 py-1.5 rounded-lg text-slate-500 text-xs font-semibold">
+                            <button 
+                              onClick={() => {
+                                setActiveBOQItem({
+                                  id: `item-custom-${Date.now()}`,
+                                  name: '',
+                                  materialName: 'อื่นๆ / Custom',
+                                  thickness: 0,
+                                  width: 0,
+                                  height: 0,
+                                  quantity: 1,
+                                  unit: 'ชิ้น',
+                                  areaSqm: 0,
+                                  unitPrice: 0,
+                                  totalPrice: 0,
+                                  type: 'material'
+                                });
+                                setIsEditingBOQItem(true);
+                              }}
+                              className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 dark:bg-slate-900 dark:border-slate-800 px-3 py-1.5 rounded-lg text-slate-500 text-xs font-semibold"
+                            >
                               <Plus className="h-3.5 w-3.5" /> เพิ่มรายการ
                             </button>
                           </div>
@@ -5262,10 +5359,21 @@ export default function App() {
                                   <td className="p-3 text-right font-mono">{item.unitPrice.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                                   <td className="p-3 text-right font-bold font-mono text-slate-800 dark:text-slate-200">{item.totalPrice.toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                                   <td className="p-3 flex items-center justify-center gap-1.5">
-                                    <button className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-400 hover:text-slate-700">
+                                    <button 
+                                      onClick={() => {
+                                        setActiveBOQItem(item);
+                                        setIsEditingBOQItem(true);
+                                      }}
+                                      className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-slate-400 hover:text-slate-700"
+                                      title="แก้ไขรายการ"
+                                    >
                                       <Edit2 className="h-3.5 w-3.5" />
                                     </button>
-                                    <button className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-danger/80 hover:text-danger">
+                                    <button 
+                                      onClick={() => handleDeleteBOQItem(item.id)}
+                                      className="p-1 hover:bg-slate-100 dark:hover:bg-slate-800 rounded text-danger/80 hover:text-danger"
+                                      title="ลบรายการ"
+                                    >
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </button>
                                   </td>
@@ -5900,6 +6008,181 @@ export default function App() {
           <span>ลูกค้า</span>
         </button>
       </div>
+
+      {/* BOQ ITEM EDITOR MODAL */}
+      {isEditingBOQItem && activeBOQItem && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-card-dark rounded-xl border border-slate-200 dark:border-slate-800 w-full max-w-md shadow-luxury p-5 space-y-4">
+            <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800">
+              <span className="text-xs font-extrabold text-slate-800 dark:text-white uppercase flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-accent" />
+                {activeBOQItem.name ? 'แก้ไขรายการเอกสาร BOQ' : 'เพิ่มรายการเอกสาร BOQ ใหม่'}
+              </span>
+              <button 
+                onClick={() => {
+                  setIsEditingBOQItem(false);
+                  setActiveBOQItem(null);
+                }}
+                className="text-xs text-slate-400 hover:text-slate-600 dark:hover:text-slate-300"
+              >
+                ปิดออก
+              </button>
+            </div>
+            
+            <div className="space-y-3 text-xs">
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-400">ชื่อรายการ (Name)</label>
+                <input
+                  type="text"
+                  value={activeBOQItem.name}
+                  onChange={(e) => setActiveBOQItem({ ...activeBOQItem, name: e.target.value })}
+                  placeholder="เช่น แผ่นชั้นปรับระดับเสริม, บานพับบานเปิดคู่พิเศษ"
+                  className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-2 text-slate-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-accent"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-400">ประเภทรายการ (Type)</label>
+                  <select
+                    value={activeBOQItem.type}
+                    onChange={(e) => setActiveBOQItem({ ...activeBOQItem, type: e.target.value as any })}
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-2 text-slate-800 dark:text-white focus:outline-none"
+                  >
+                    <option value="material">รายการวัสดุ (Material)</option>
+                    <option value="hardware">รายการอุปกรณ์ (Hardware)</option>
+                    <option value="labor">ค่าแรง & บริการ (Labor)</option>
+                    <option value="service">ค่าบริการพิเศษ (Service)</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-400">วัสดุอ้างอิง (Material Name)</label>
+                  <input
+                    type="text"
+                    value={activeBOQItem.materialName}
+                    onChange={(e) => setActiveBOQItem({ ...activeBOQItem, materialName: e.target.value })}
+                    placeholder="เช่น HMR ลายไม้สัก, สแตนเลส"
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-2 text-slate-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-accent"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-400">หนา (มม.)</label>
+                  <input
+                    type="number"
+                    value={activeBOQItem.thickness || ''}
+                    onChange={(e) => setActiveBOQItem({ ...activeBOQItem, thickness: parseInt(e.target.value) || 0 })}
+                    placeholder="0"
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-2 text-slate-800 dark:text-white focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-400">กว้าง (มม.)</label>
+                  <input
+                    type="number"
+                    value={activeBOQItem.width || ''}
+                    onChange={(e) => setActiveBOQItem({ ...activeBOQItem, width: parseInt(e.target.value) || 0 })}
+                    placeholder="0"
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-2 text-slate-800 dark:text-white focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-400">ยาว/สูง (มม.)</label>
+                  <input
+                    type="number"
+                    value={activeBOQItem.height || ''}
+                    onChange={(e) => setActiveBOQItem({ ...activeBOQItem, height: parseInt(e.target.value) || 0 })}
+                    placeholder="0"
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-2 text-slate-800 dark:text-white focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-400">จำนวน</label>
+                  <input
+                    type="number"
+                    value={activeBOQItem.quantity}
+                    onChange={(e) => {
+                      const qty = parseInt(e.target.value) || 0;
+                      const area = ((activeBOQItem.width || 0) * (activeBOQItem.height || 0) * qty) / 1000000;
+                      setActiveBOQItem({ 
+                        ...activeBOQItem, 
+                        quantity: qty,
+                        areaSqm: parseFloat(area.toFixed(2)),
+                        totalPrice: qty * activeBOQItem.unitPrice
+                      });
+                    }}
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-2 text-slate-800 dark:text-white focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-400">หน่วย</label>
+                  <input
+                    type="text"
+                    value={activeBOQItem.unit}
+                    onChange={(e) => setActiveBOQItem({ ...activeBOQItem, unit: e.target.value })}
+                    placeholder="ชิ้น, แผ่น, จุด"
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-2 text-slate-800 dark:text-white focus:outline-none"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-bold text-slate-400">ราคาต่อหน่วย (฿)</label>
+                  <input
+                    type="number"
+                    value={activeBOQItem.unitPrice}
+                    onChange={(e) => {
+                      const uPrice = parseFloat(e.target.value) || 0;
+                      setActiveBOQItem({ 
+                        ...activeBOQItem, 
+                        unitPrice: uPrice,
+                        totalPrice: activeBOQItem.quantity * uPrice
+                      });
+                    }}
+                    className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-2 text-slate-800 dark:text-white focus:outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <button 
+                onClick={() => {
+                  setIsEditingBOQItem(false);
+                  setActiveBOQItem(null);
+                }}
+                className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-350 px-4 py-2 rounded-lg text-xs font-bold transition-all"
+              >
+                ยกเลิก
+              </button>
+              <button 
+                onClick={() => {
+                  if (!activeBOQItem.name) {
+                    alert('กรุณากรอกชื่อรายการ');
+                    return;
+                  }
+                  // Calculate dynamic fields
+                  const qty = activeBOQItem.quantity;
+                  const unitPrice = activeBOQItem.unitPrice;
+                  const area = ((activeBOQItem.width || 0) * (activeBOQItem.height || 0) * qty) / 1000000;
+                  const updated = {
+                    ...activeBOQItem,
+                    areaSqm: parseFloat(area.toFixed(2)),
+                    totalPrice: qty * unitPrice
+                  };
+                  handleSaveBOQItem(updated);
+                }}
+                className="bg-accent hover:bg-accent-dark text-slate-900 px-4 py-2 rounded-lg text-xs font-black transition-all shadow-luxury"
+              >
+                บันทึกรายการ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* COMMAND PALETTE POPUP */}
       {showCommandPalette && (
