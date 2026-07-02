@@ -38,7 +38,7 @@ export default {
         'lg': '16px',
       },
       fontFamily: {
-        sans: ['Inter', 'sans-serif'],
+        sans: ['Inter', 'Prompt', 'sans-serif'],
       },
       boxShadow: {
         'glass': '0 8px 32px 0 rgba(15, 23, 42, 0.08)',

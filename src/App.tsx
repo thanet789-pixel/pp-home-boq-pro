@@ -9,7 +9,7 @@ import {
   Sofa, Refrigerator, Lamp, Home, DoorOpen, Scissors, Box, Key, Coffee, Ruler, Layout, Briefcase, Heart, Star, Shield, Trophy, Flame, GlassWater, Palette, Brush, Compass, Lightbulb, Smile,
   Upload, Link2, Warehouse, DoorClosed, Columns, Grid, Table, List, Sliders, HardHat, Inbox, Disc, Package, Sun, Scale, Image, Folder, Award, Activity,
   FolderKanban, Search, Calendar, MapPin, Eye, Users, PhoneCall, MailPlus, Copy, Map, Navigation, Phone, Mail, ExternalLink, Printer,
-  Cloud, Database, Wifi, WifiOff, LayoutDashboard
+  Cloud, Database, Wifi, WifiOff, LayoutDashboard, ScanLine, HelpCircle
 } from 'lucide-react';
 
 
@@ -108,6 +108,47 @@ function thaiBahtText(num: number): string {
   return text;
 }
 
+function downloadCSV(headers: string[], rows: (string | number)[][], filename: string) {
+  const csvContent = [
+    headers.join(','),
+    ...rows.map(row => row.map(val => {
+      const valStr = val === null || val === undefined ? '' : String(val);
+      if (valStr.includes(',') || valStr.includes('"') || valStr.includes('\n')) {
+        return `"${valStr.replace(/"/g, '""')}"`;
+      }
+      return valStr;
+    }).join(','))
+  ].join('\n');
+
+  const BOM = '\uFEFF';
+  const blob = new Blob([BOM + csvContent], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.setAttribute('href', url);
+  link.setAttribute('download', filename);
+  link.style.visibility = 'hidden';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+}
+
+function playBeepSound() {
+  try {
+    const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+    const oscillator = audioCtx.createOscillator();
+    const gainNode = audioCtx.createGain();
+    oscillator.connect(gainNode);
+    gainNode.connect(audioCtx.destination);
+    oscillator.type = 'sine';
+    oscillator.frequency.setValueAtTime(800, audioCtx.currentTime);
+    gainNode.gain.setValueAtTime(0.08, audioCtx.currentTime);
+    oscillator.start();
+    oscillator.stop(audioCtx.currentTime + 0.12);
+  } catch (e) {
+    console.error('Audio beep failed', e);
+  }
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState('boq-builder');
   const [darkMode, setDarkMode] = useState(false);
@@ -145,6 +186,19 @@ export default function App() {
   const [formulas, setFormulas] = useState<FormulaConfig[]>(mockFormulas);
   const [projects, setProjects] = useState<Project[]>(mockProjects);
   const [templates, setTemplates] = useState<FurnitureTemplate[]>(mockTemplates);
+
+  // Template Library Tab Edit Modal States
+  const [editingTplObj, setEditingTplObj] = useState<FurnitureTemplate | null>(null);
+  const [newTplName, setNewTplName] = useState('');
+  const [newTplCategory, setNewTplCategory] = useState('');
+  const [newTplW, setNewTplW] = useState(0);
+  const [newTplH, setNewTplH] = useState(0);
+  const [newTplD, setNewTplD] = useState(0);
+  const [newTplImg, setNewTplImg] = useState('');
+  const [isEditingTplModalOpen, setIsEditingTplModalOpen] = useState(false);
+  const [isCreatingNewTpl, setIsCreatingNewTpl] = useState(false);
+  const [customizerSelectedTplId, setCustomizerSelectedTplId] = useState('tpl-wardrobe-4d');
+  const [managerSelectedTplId, setManagerSelectedTplId] = useState('tpl-wardrobe-4d');
   const [editingTemplate, setEditingTemplate] = useState<FurnitureTemplate | null>(null);
   const [editingMainMaterial, setEditingMainMaterial] = useState<Material | null>(null);
   const [editingMainHardware, setEditingMainHardware] = useState<Hardware | null>(null);
@@ -203,6 +257,12 @@ export default function App() {
   const [newProjectCustomerName, setNewProjectCustomerName] = useState('');
   const [newProjectRoomName, setNewProjectRoomName] = useState('');
   const [newProjectStatus, setNewProjectStatus] = useState<'draft' | 'sent' | 'approved'>('draft');
+  const [isEditingProjectHeading, setIsEditingProjectHeading] = useState(false);
+  const [userRole, setUserRole] = useState<'admin' | 'designer' | 'production'>('admin');
+  const [panelStatuses, setPanelStatuses] = useState<Record<string, 'pending' | 'cut' | 'banded' | 'assembled'>>({});
+  const [isScanningPanel, setIsScanningPanel] = useState(false);
+  const [selectedPanelId, setSelectedPanelId] = useState('');
+  const [scanLog, setScanLog] = useState<{ id: string; name: string; status: string; time: string }[]>([]);
 
   // Customers Management states
   const [customers, setCustomers] = useState<Customer[]>(mockCustomers);
@@ -524,6 +584,16 @@ export default function App() {
     materials, hardwareList
   ]);
 
+  // Default selectedPanelId when barcode scanner is opened
+  useEffect(() => {
+    if (isScanningPanel && optimizationSheets.length > 0) {
+      const firstPanel = optimizationSheets[0]?.placedPanels[0];
+      if (firstPanel) {
+        setSelectedPanelId(firstPanel.id);
+      }
+    }
+  }, [isScanningPanel, optimizationSheets]);
+
   // Recalculate Pricing Cost Breakdown whenever BOQ Items, Profit Margin, or Discount changes
   useEffect(() => {
     if (boqItems.length === 0) return;
@@ -653,6 +723,7 @@ export default function App() {
         setDarkMode={setDarkMode} 
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
+        userRole={userRole}
       />
 
       {/* Backdrop overlay for mobile */}
@@ -687,91 +758,491 @@ export default function App() {
         <main className="flex-1 overflow-y-auto p-6 pb-24 lg:pb-6">
           
           {/* TABS: DASHBOARD VIEW */}
-          {activeTab === 'dashboard' && (
-            <div className="space-y-6">
-              {/* Top stats */}
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-                <div className="bg-white dark:bg-card-dark p-5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                  <span className="text-xs text-slate-400 font-bold uppercase">โครงการที่กำลังประเมิน</span>
-                  <h3 className="text-2xl font-black text-slate-800 dark:text-white mt-1">4 โครงการ</h3>
-                  <p className="text-[10px] text-success font-bold mt-1">↑ 12.5% เทียบกับเดือนก่อน</p>
-                </div>
-                <div className="bg-white dark:bg-card-dark p-5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                  <span className="text-xs text-slate-400 font-bold uppercase">มูลค่าเสนอราคารวม</span>
-                  <h3 className="text-2xl font-black text-accent mt-1">325,450.00 ฿</h3>
-                  <p className="text-[10px] text-success font-bold mt-1">↑ 8.2% ปิดการขายได้มากขึ้น</p>
-                </div>
-                <div className="bg-white dark:bg-card-dark p-5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                  <span className="text-xs text-slate-400 font-bold uppercase">พื้นที่ชิ้นงานตัดเฉลี่ย</span>
-                  <h3 className="text-2xl font-black text-slate-800 dark:text-white mt-1">82.4% Yield</h3>
-                  <p className="text-[10px] text-slate-400 font-bold mt-1">ประสิทธิภาพสูงกว่าเกณฑ์</p>
-                </div>
-                <div className="bg-white dark:bg-card-dark p-5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm">
-                  <span className="text-xs text-slate-400 font-bold uppercase">ความหนาบอร์ดไม้ใช้งานสูงสุด</span>
-                  <h3 className="text-2xl font-black text-slate-800 dark:text-white mt-1">16 มม. HMR</h3>
-                  <p className="text-[10px] text-warning font-bold mt-1">ไม้มีรอบส่งจากซัพพลายเออร์ปกติ</p>
-                </div>
-              </div>
+          {activeTab === 'dashboard' && (() => {
+            // Dynamic Valuation Engine Helper
+            const getProjectValuation = (p: Project) => {
+              const tpl = templates.find(t => t.id === p.templateId) || templates[0];
+              const mainMat = materials.find(m => m.id === p.mainMaterialId) || materials[0];
+              const backMat = materials.find(m => m.id === p.backMaterialId) || materials[0];
+              
+              if (!tpl || !mainMat) return 0;
 
-              {/* Projects Grid */}
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                {/* Active Estimates */}
-                <div className="lg:col-span-2 bg-white dark:bg-card-dark rounded-xl border border-slate-200 dark:border-slate-800/80 p-5 shadow-sm space-y-4">
-                  <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800">
-                    <h3 className="font-extrabold text-slate-800 dark:text-white text-sm">รายการประเมินราคาบิ้วอินล่าสุด</h3>
-                    <button 
-                      onClick={() => { setActiveTab('boq-builder'); setWizardStep(1); }}
-                      className="flex items-center gap-1 text-xs text-accent font-bold hover:underline"
-                    >
-                      <Plus className="h-3.5 w-3.5" /> สร้างใบ BOQ ใหม่
-                    </button>
-                  </div>
-                  <div className="space-y-3">
-                    {projects.map(p => (
-                      <div key={p.id} className="flex justify-between items-center p-3 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800">
-                        <div>
-                          <h4 className="font-bold text-xs text-slate-800 dark:text-white">{p.name}</h4>
-                          <span className="text-[10px] text-slate-400 font-semibold">{p.customerName} | {p.roomName}</span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                            p.status === 'sent' 
-                              ? 'bg-success/20 text-success' 
-                              : 'bg-warning/20 text-warning'
-                          }`}>
-                            {p.status === 'sent' ? 'ส่งเสนอราคาแล้ว' : 'แบบร่าง'}
-                          </span>
-                          <button 
-                            onClick={() => {
-                              setSelectedProjectId(p.id);
-                              setActiveTab('boq-builder');
-                              setWizardStep(4);
-                            }}
-                            className="bg-primary hover:bg-secondary text-white dark:bg-slate-800 text-xs px-2.5 py-1 rounded"
-                          >
-                            แก้ไข BOQ
-                          </button>
-                        </div>
+              const generatedPanels = generatePanels(
+                p.width || tpl.defaultWidth,
+                p.height || tpl.defaultHeight,
+                p.depth || tpl.defaultDepth,
+                mainMat,
+                backMat,
+                {
+                  numDrawers: p.numDrawers || 4,
+                  numDoors: p.numDoors || 4,
+                  numShelves: p.numShelves || 6
+                }
+              );
+
+              const hws = Object.entries(p.hardwareQuantities || {}).map(([hwId, qty]) => {
+                const hwObj = hardwareList.find(h => h.id === hwId);
+                return {
+                  hardware: hwObj || hardwareList[0],
+                  qty
+                };
+              }).filter(item => item.hardware !== undefined);
+
+              const formulaDict: Record<string, string> = {};
+              formulas.forEach(f => {
+                formulaDict[f.id] = f.expression;
+              });
+
+              try {
+                const result = calculateBOQ(
+                  generatedPanels,
+                  materials,
+                  hws,
+                  formulaDict,
+                  p.profitMargin || 35,
+                  p.discount || 0
+                );
+                return result.costBreakdown.grandTotal;
+              } catch (err) {
+                return 0;
+              }
+            };
+
+            const activeProjectsCount = projects.length;
+            const totalValuation = projects.reduce((sum, p) => sum + getProjectValuation(p), 0);
+
+            return (
+              <div className="space-y-6">
+                {/* Welcome Premium Banner */}
+                <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-950 dark:from-slate-950 dark:via-card-dark dark:to-slate-900 border border-slate-200 dark:border-slate-800/80 rounded-2xl p-6 relative overflow-hidden shadow-luxury">
+                  {/* Decorative background glow */}
+                  <div className="absolute right-0 top-0 -mt-10 -mr-10 w-48 h-48 rounded-full bg-accent/10 blur-3xl pointer-events-none" />
+                  <div className="absolute left-1/3 bottom-0 -mb-10 w-32 h-32 rounded-full bg-blue-500/10 blur-2xl pointer-events-none" />
+                  
+                  <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 text-left">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className="bg-accent/15 text-accent text-[10px] font-black px-2 py-0.5 rounded-full border border-accent/20 uppercase tracking-wider">
+                          Luxury BOQ Pro
+                        </span>
+                        <span className="text-[10px] text-slate-400 font-bold flex items-center gap-1">
+                          <span className="h-1.5 w-1.5 rounded-full bg-success animate-ping" />
+                          ระบบเชื่อมต่อโรงงานปกติ
+                        </span>
                       </div>
-                    ))}
+                      <h3 className="text-lg md:text-xl font-black text-white font-sans tracking-tight">
+                        ยินดีต้อนรับกลับมา, <span className="text-accent">{userRole === 'admin' ? 'ผู้ดูแลระบบ (Admin)' : userRole === 'designer' ? 'นักออกแบบ (Designer)' : 'ช่างฝ่ายผลิต (Production)'}</span>
+                      </h3>
+                      <p className="text-xs text-slate-400 max-w-2xl font-medium">
+                        ติดตามความคืบหน้าการคำนวณถอดสูตร ประเมินงบประมาณ แผงตัดบอร์ดชิ้นงานไม้ HMR/Plywood และสรุปค่าใช้จ่ายทุกโครงการของท่านในที่เดียวอย่างมีประสิทธิภาพสูงสุด
+                      </p>
+                    </div>
+                    
+                    <div className="flex gap-2 w-full md:w-auto">
+                      {userRole !== 'production' && (
+                        <button
+                          onClick={() => { setActiveTab('boq-builder'); setWizardStep(1); }}
+                          className="bg-accent hover:bg-accent-dark text-slate-905 font-black text-xs px-4 py-2.5 rounded-xl shadow-luxury transition-all flex items-center gap-1.5 flex-1 md:flex-none justify-center"
+                        >
+                          <Plus className="h-4 w-4" /> สร้างใบ BOQ ใหม่
+                        </button>
+                      )}
+                      <button
+                        onClick={() => setShowCommandPalette(true)}
+                        className="bg-slate-800/80 hover:bg-slate-700/80 text-slate-200 border border-slate-700/60 font-bold text-xs px-3.5 py-2.5 rounded-xl transition-all flex items-center gap-1.5 flex-1 md:flex-none justify-center"
+                      >
+                        <Search className="h-4 w-4" /> ค้นหาด่วน (Ctrl+K)
+                      </button>
+                    </div>
                   </div>
                 </div>
 
-                {/* AI Helper Quick Access */}
-                <AIEstimatorPanel 
-                  materials={materials}
-                  hardwareList={hardwareList}
-                  onApplyParsedConfig={handleApplyAIParsedConfig}
-                />
+                {/* Top stats grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-left">
+                  {/* Card 1: Active Estimates */}
+                  <div className="bg-white dark:bg-card-dark p-5 rounded-2xl border border-slate-200 dark:border-slate-800/80 shadow-sm hover:shadow-md transition-all relative overflow-hidden group">
+                    <div className="absolute right-0 top-0 -mt-2 -mr-2 w-16 h-16 rounded-full bg-success/5 dark:bg-success/10 blur-xl pointer-events-none group-hover:scale-125 transition-transform" />
+                    <div className="flex justify-between items-start">
+                      <div className="space-y-1">
+                        <span className="text-[10px] text-slate-400 dark:text-slate-500 font-extrabold uppercase tracking-wider block">โครงการประเมินราคา</span>
+                        <h3 className="text-xl font-black text-slate-800 dark:text-white mt-1">
+                          {activeProjectsCount} โครงการ
+                        </h3>
+                        <span className="text-[10px] text-success font-extrabold flex items-center gap-0.5 mt-1">
+                          ↑ 12.5% เทียบกับเดือนก่อน
+                        </span>
+                      </div>
+                      <div className="h-10 w-10 rounded-xl bg-success/10 border border-success/20 flex items-center justify-center text-success">
+                        <FolderKanban className="h-5 w-5" />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card 2: Total Valuation */}
+                  <div className="bg-white dark:bg-card-dark p-5 rounded-2xl border border-slate-200 dark:border-slate-800/80 shadow-sm hover:shadow-md transition-all relative overflow-hidden group">
+                    <div className="absolute right-0 top-0 -mt-2 -mr-2 w-16 h-16 rounded-full bg-accent/5 dark:bg-accent/10 blur-xl pointer-events-none group-hover:scale-125 transition-transform" />
+                    <div className="flex justify-between items-start">
+                      <div className="space-y-1">
+                        <span className="text-[10px] text-slate-400 dark:text-slate-500 font-extrabold uppercase tracking-wider block">มูลค่าเสนอราคารวม</span>
+                        {userRole === 'production' ? (
+                           <div className="flex items-center gap-1.5 text-slate-400 text-xs font-bold mt-2.5">
+                             <Lock className="h-3.5 w-3.5 text-slate-400" /> เฉพาะแอดมิน/ดีไซเนอร์
+                           </div>
+                        ) : (
+                          <>
+                            <h3 className="text-xl font-black text-accent mt-1">
+                              {totalValuation.toLocaleString()} ฿
+                            </h3>
+                            <span className="text-[10px] text-success font-extrabold flex items-center gap-0.5 mt-1">
+                              ↑ 8.2% ปิดการขายสะสม
+                            </span>
+                          </>
+                        )}
+                      </div>
+                      <div className="h-10 w-10 rounded-xl bg-accent/10 border border-accent/20 flex items-center justify-center text-accent">
+                        <CircleDollarSign className="h-5 w-5" />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card 3: Board Yield */}
+                  <div className="bg-white dark:bg-card-dark p-5 rounded-2xl border border-slate-200 dark:border-slate-800/80 shadow-sm hover:shadow-md transition-all relative overflow-hidden group">
+                    <div className="absolute right-0 top-0 -mt-2 -mr-2 w-16 h-16 rounded-full bg-purple-500/5 dark:bg-purple-500/10 blur-xl pointer-events-none group-hover:scale-125 transition-transform" />
+                    <div className="flex justify-between items-start">
+                      <div className="space-y-1">
+                        <span className="text-[10px] text-slate-400 dark:text-slate-500 font-extrabold uppercase tracking-wider block">พื้นที่ชิ้นงานตัดเฉลี่ย</span>
+                        <h3 className="text-xl font-black text-slate-800 dark:text-white mt-1">
+                          82.4% Yield
+                        </h3>
+                        <span className="text-[10px] text-purple-500 dark:text-purple-400 font-extrabold flex items-center gap-0.5 mt-1">
+                          ประสิทธิภาพสูงสุดประหยัดเนื้อไม้
+                        </span>
+                      </div>
+                      <div className="h-10 w-10 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-500">
+                        <Layers className="h-5 w-5" />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Card 4: Max Board Thickness */}
+                  <div className="bg-white dark:bg-card-dark p-5 rounded-2xl border border-slate-200 dark:border-slate-800/80 shadow-sm hover:shadow-md transition-all relative overflow-hidden group">
+                    <div className="absolute right-0 top-0 -mt-2 -mr-2 w-16 h-16 rounded-full bg-danger/5 dark:bg-danger/10 blur-xl pointer-events-none group-hover:scale-125 transition-transform" />
+                    <div className="flex justify-between items-start">
+                      <div className="space-y-1">
+                        <span className="text-[10px] text-slate-400 dark:text-slate-500 font-extrabold uppercase tracking-wider block">วัสดุหลักใช้งานหลัก</span>
+                        <h3 className="text-xl font-black text-slate-800 dark:text-white mt-1">
+                          16 มม. HMR
+                        </h3>
+                        <span className="text-[10px] text-warning font-extrabold flex items-center gap-0.5 mt-1">
+                          สต็อกวัตถุดิบและคู่ค้าปกติ
+                        </span>
+                      </div>
+                      <div className="h-10 w-10 rounded-xl bg-danger/10 border border-danger/20 flex items-center justify-center text-danger">
+                        <HardHat className="h-5 w-5" />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Projects Grid */}
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                  {/* Active Estimates Pipeline */}
+                  <div className="lg:col-span-2 bg-white dark:bg-card-dark rounded-2xl border border-slate-200 dark:border-slate-800/80 p-6 shadow-sm space-y-4">
+                    <div className="flex justify-between items-center pb-3 border-b border-slate-100 dark:border-slate-800">
+                      <div>
+                        <h3 className="font-extrabold text-slate-800 dark:text-white text-sm">ดีลเสนอราคาและงานร่างผลิตล่าสุด</h3>
+                        <p className="text-[10px] text-slate-400 font-bold">ควบคุมสถานะ ข้อมูลถอดประกอบบอร์ด และราคาคำนวณแยกตามแผ่นไม้</p>
+                      </div>
+                      {userRole !== 'production' && (
+                        <button 
+                          onClick={() => { setActiveTab('boq-builder'); setWizardStep(1); }}
+                          className="flex items-center gap-1 text-xs text-accent font-bold hover:underline"
+                        >
+                          <Plus className="h-3.5 w-3.5" /> สร้างใบ BOQ ใหม่
+                        </button>
+                      )}
+                    </div>
+                    
+                    <div className="space-y-3.5">
+                      {projects.map(p => {
+                        const valuation = getProjectValuation(p);
+                        const templateName = templates.find(t => t.id === p.templateId)?.name || 'ตู้สั่งทำพิเศษ';
+                        
+                        return (
+                          <div 
+                            key={p.id} 
+                            className="group relative bg-slate-50/50 dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800/80 rounded-xl p-4 shadow-sm hover:shadow-md hover:border-accent/40 dark:hover:border-accent/30 transition-all flex flex-col md:flex-row justify-between items-start md:items-center gap-4 text-left"
+                          >
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-2">
+                                <span className="font-mono text-[9px] bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 px-1.5 py-0.5 rounded font-extrabold border dark:border-slate-700">
+                                  {p.code}
+                                </span>
+                                <h4 className="font-extrabold text-xs text-slate-800 dark:text-white group-hover:text-accent transition-colors">
+                                  {p.name}
+                                </h4>
+                              </div>
+                              <div className="flex items-center gap-2 text-[10px] text-slate-400 font-semibold flex-wrap">
+                                <span>ลูกค้า: <strong className="text-slate-655 dark:text-slate-300">{p.customerName}</strong></span>
+                                <span>•</span>
+                                <span>ห้อง: <strong className="text-slate-655 dark:text-slate-300">{p.roomName}</strong></span>
+                                <span>•</span>
+                                <span>สเปกตั้งต้น: <strong className="text-slate-500 dark:text-slate-400">{templateName}</strong></span>
+                              </div>
+                            </div>
+                            
+                            {/* Control action triggers */}
+                            <div className="flex items-center gap-3 w-full md:w-auto justify-between md:justify-end border-t md:border-t-0 pt-2.5 md:pt-0 border-slate-100 dark:border-slate-800">
+                              {/* Cost Valuation */}
+                              {userRole !== 'production' && (
+                                <div className="text-left md:text-right pr-2">
+                                  <span className="text-[9px] text-slate-400 font-bold block uppercase tracking-wider">งบเสนอราคารวม</span>
+                                  <span className="font-black text-slate-800 dark:text-accent font-sans text-xs">
+                                    {valuation.toLocaleString()} ฿
+                                  </span>
+                                </div>
+                              )}
+
+                              <div className="flex items-center gap-1.5">
+                                <span className={`px-2 py-0.5 rounded text-[9px] font-extrabold border ${
+                                  p.status === 'sent' 
+                                    ? 'bg-success/15 text-success border-success/20' 
+                                    : 'bg-warning/15 text-warning border-warning/20'
+                                }`}>
+                                  {p.status === 'sent' ? 'ส่งลูกค้าแล้ว' : 'แบบร่างระบบ'}
+                                </span>
+                                <button 
+                                  onClick={() => {
+                                    setSelectedProjectId(p.id);
+                                    if (userRole === 'production') {
+                                      setActiveTab('cutting-list');
+                                    } else {
+                                      setActiveTab('boq-builder');
+                                      setWizardStep(4);
+                                    }
+                                  }}
+                                  className="bg-slate-900 hover:bg-accent text-white hover:text-slate-905 dark:bg-slate-800 dark:hover:bg-slate-750 font-bold text-[10px] px-3.5 py-1.5 rounded-lg transition-all shadow-sm flex items-center gap-1"
+                                >
+                                  {userRole === 'production' ? 'ดูแผนผังช่าง' : 'แก้ไข BOQ'}
+                                  <ArrowRight className="h-3 w-3" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* AI Assistant Quick Estimator Panel */}
+                  <AIEstimatorPanel 
+                    materials={materials}
+                    hardwareList={hardwareList}
+                    onApplyParsedConfig={handleApplyAIParsedConfig}
+                  />
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
           {/* TABS: CUTTING LIST OPTIMIZER VIEW */}
           {activeTab === 'cutting-list' && (
             <div className="space-y-6">
-              <SheetLayoutCanvas 
-                optimizationSheets={optimizationSheets}
-              />
+              {optimizationSheets.length === 0 ? (
+                <div className="bg-white dark:bg-card-dark rounded-xl p-8 border border-slate-200 dark:border-slate-800 text-center">
+                  <HelpCircle className="h-12 w-12 text-slate-300 dark:text-slate-700 mx-auto mb-3" />
+                  <h3 className="font-bold text-slate-700 dark:text-slate-300">ไม่มีข้อมูลการทำ Optimization</h3>
+                  <p className="text-xs text-slate-400 mt-1">กรุณากำหนดขนาดตู้เสื้อผ้าและคำนวณ BOQ ก่อนเรียกดู Cutting List</p>
+                </div>
+              ) : (() => {
+                const allPanels = optimizationSheets.flatMap(sheet => 
+                  sheet.placedPanels.map(panel => ({
+                    ...panel,
+                    sheetId: sheet.sheetId,
+                    materialName: sheet.materialName
+                  }))
+                );
+
+                const getStatusText = (status?: string) => {
+                  switch (status) {
+                    case 'cut': return 'ตัดบอร์ดแล้ว';
+                    case 'banded': return 'ติดขอบแล้ว';
+                    case 'assembled': return 'ประกอบแล้ว';
+                    default: return 'รอการตัดบอร์ด';
+                  }
+                };
+
+                const getStatusColor = (status?: string) => {
+                  switch (status) {
+                    case 'cut': return 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300';
+                    case 'banded': return 'bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-300';
+                    case 'assembled': return 'bg-success/20 text-success';
+                    default: return 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300';
+                  }
+                };
+
+                const totalPanels = allPanels.length;
+                const cutCount = allPanels.filter(p => panelStatuses[p.id] === 'cut' || panelStatuses[p.id] === 'banded' || panelStatuses[p.id] === 'assembled').length;
+                const bandedCount = allPanels.filter(p => panelStatuses[p.id] === 'banded' || panelStatuses[p.id] === 'assembled').length;
+                const assembledCount = allPanels.filter(p => panelStatuses[p.id] === 'assembled').length;
+                const pendingCount = totalPanels - cutCount;
+
+                return (
+                  <>
+                    {/* Header bar */}
+                    <div className="bg-white dark:bg-card-dark rounded-xl p-5 border border-slate-200 dark:border-slate-800/80 shadow-sm flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                      <div>
+                        <h3 className="font-extrabold text-slate-800 dark:text-white text-base">ระบบรายงานผลงานตัดและประกอบไม้ (Cutting & Assembly Tracker)</h3>
+                        <p className="text-xs text-slate-400 mt-1">ติดตามชิ้นงานตัดไม้บอร์ดและจัดการสถานะการทำงานของฝ่ายช่างผลิตด้วยระบบบาร์โค้ด</p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => {
+                            const headers = ['ID ชิ้นงาน', 'ชื่อชิ้นงาน', 'ความกว้าง (มม.)', 'ความยาว/สูง (มม.)', 'แผ่นบอร์ดที่สังกัด', 'วัสดุแผ่นไม้', 'สถานะการผลิต'];
+                            const rows = allPanels.map(p => [
+                              p.id,
+                              p.name,
+                              p.w,
+                              p.h,
+                              `แผ่นไม้ที่ ${p.sheetId}`,
+                              p.materialName,
+                              getStatusText(panelStatuses[p.id])
+                            ]);
+                            downloadCSV(headers, rows, `CuttingList_${currentProject.code || 'Draft'}.csv`);
+                          }}
+                          className="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-350 px-3.5 py-2 rounded-xl text-xs font-bold transition-all shadow-sm"
+                        >
+                          <FileSpreadsheet className="h-3.5 w-3.5 text-success" /> ส่งออก CSV
+                        </button>
+                        <button
+                          onClick={() => {
+                            setIsScanningPanel(true);
+                          }}
+                          className="flex items-center gap-1.5 bg-accent hover:bg-accent-dark text-slate-900 px-4 py-2 rounded-xl text-xs font-black shadow-luxury transition-all"
+                        >
+                          <ScanLine className="h-4 w-4" /> สแกนบาร์โค้ด (จำลอง)
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Assembly Progress Board */}
+                    <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+                      <div className="bg-white dark:bg-card-dark p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm text-center">
+                        <div className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase">จำนวนชิ้นงานรวม</div>
+                        <div className="text-xl font-extrabold text-slate-800 dark:text-white mt-1">{totalPanels} ชิ้น</div>
+                      </div>
+                      <div className="bg-white dark:bg-card-dark p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm text-center">
+                        <div className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase">รอการตัดบอร์ด</div>
+                        <div className="text-xl font-extrabold text-amber-500 mt-1">{pendingCount} ชิ้น</div>
+                      </div>
+                      <div className="bg-white dark:bg-card-dark p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm text-center">
+                        <div className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase">ตัดบอร์ดสำเร็จ</div>
+                        <div className="text-xl font-extrabold text-blue-500 mt-1">{cutCount} ชิ้น</div>
+                      </div>
+                      <div className="bg-white dark:bg-card-dark p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm text-center">
+                        <div className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase">ปิดขอบ PVC สำเร็จ</div>
+                        <div className="text-xl font-extrabold text-purple-500 mt-1">{bandedCount} ชิ้น</div>
+                      </div>
+                      <div className="bg-white dark:bg-card-dark p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm text-center">
+                        <div className="text-[10px] text-slate-400 dark:text-slate-500 font-bold uppercase">ประกอบติดตั้งเสร็จ</div>
+                        <div className="text-xl font-extrabold text-success mt-1">{assembledCount} ชิ้น</div>
+                      </div>
+                    </div>
+
+                    {/* SVG Nesting Board Canvas */}
+                    <SheetLayoutCanvas 
+                      optimizationSheets={optimizationSheets}
+                    />
+
+                    {/* Cutting List and Assembly Status Table */}
+                    <div className="bg-white dark:bg-card-dark rounded-xl border border-slate-200 dark:border-slate-800/80 shadow-sm overflow-hidden font-sans">
+                      <div className="p-4 border-b border-slate-100 dark:border-slate-800/80 bg-slate-50/50 dark:bg-slate-900/50">
+                        <h4 className="font-extrabold text-slate-800 dark:text-white text-xs">รายการชิ้นส่วนบิลต์อินย่อยและการติดตามสถานะชิ้นงาน</h4>
+                      </div>
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-left text-xs border-collapse">
+                          <thead>
+                            <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900 text-slate-500 font-extrabold">
+                              <th className="p-3">รหัสชิ้นงาน</th>
+                              <th className="p-3">ชื่อชิ้นงาน</th>
+                              <th className="p-3">แผ่นบอร์ดสังกัด</th>
+                              <th className="p-3">วัสดุไม้หลัก</th>
+                              <th className="p-3 text-right">ขนาด (มม.)</th>
+                              <th className="p-3 text-center">ลายไม้แนวตั้ง</th>
+                              <th className="p-3 text-center">สถานะการผลิต</th>
+                              <th className="p-3 text-center">เปลี่ยนสถานะ</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {allPanels.map((panel) => {
+                              const status = panelStatuses[panel.id] || 'pending';
+                              return (
+                                <tr 
+                                  key={panel.id}
+                                  className="border-b border-slate-100 dark:border-slate-800/50 hover:bg-slate-50 dark:hover:bg-slate-850 font-semibold text-slate-700 dark:text-slate-300 font-sans"
+                                >
+                                  <td className="p-3 font-mono font-bold text-slate-400 dark:text-slate-600">{panel.id}</td>
+                                  <td className="p-3 font-bold text-slate-800 dark:text-white">{panel.name}</td>
+                                  <td className="p-3">แผ่นไม้ที่ {panel.sheetId}</td>
+                                  <td className="p-3 text-slate-450">{panel.materialName}</td>
+                                  <td className="p-3 text-right font-mono font-bold">{panel.w} x {panel.h}</td>
+                                  <td className="p-3 text-center">
+                                    {panel.rotated ? (
+                                      <span className="text-[10px] bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded text-amber-500 font-bold">หมุนแนว</span>
+                                    ) : (
+                                      <span className="text-[10px] bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded text-slate-400 font-bold">ลายตรง</span>
+                                    )}
+                                  </td>
+                                  <td className="p-3 text-center">
+                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-black tracking-wide ${getStatusColor(status)}`}>
+                                      {getStatusText(status)}
+                                    </span>
+                                  </td>
+                                  <td className="p-3 text-center">
+                                    <div className="flex items-center justify-center gap-1">
+                                      <button 
+                                        onClick={() => {
+                                          setPanelStatuses(prev => ({ ...prev, [panel.id]: 'pending' }));
+                                        }}
+                                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-all ${status === 'pending' ? 'bg-amber-500 border-amber-600 text-white' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-750 text-slate-450 hover:bg-slate-100'}`}
+                                      >
+                                        รอ
+                                      </button>
+                                      <button 
+                                        onClick={() => {
+                                          setPanelStatuses(prev => ({ ...prev, [panel.id]: 'cut' }));
+                                        }}
+                                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-all ${status === 'cut' ? 'bg-blue-500 border-blue-600 text-white' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-750 text-slate-455 hover:bg-slate-100'}`}
+                                      >
+                                        ตัด
+                                      </button>
+                                      <button 
+                                        onClick={() => {
+                                          setPanelStatuses(prev => ({ ...prev, [panel.id]: 'banded' }));
+                                        }}
+                                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-all ${status === 'banded' ? 'bg-purple-500 border-purple-650 text-white' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-750 text-slate-455 hover:bg-slate-100'}`}
+                                      >
+                                        ขอบ
+                                      </button>
+                                      <button 
+                                        onClick={() => {
+                                          setPanelStatuses(prev => ({ ...prev, [panel.id]: 'assembled' }));
+                                        }}
+                                        className={`px-1.5 py-0.5 rounded text-[10px] font-bold border transition-all ${status === 'assembled' ? 'bg-success border-success text-slate-900' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-750 text-slate-455 hover:bg-slate-100'}`}
+                                      >
+                                        ประกอบ
+                                      </button>
+                                    </div>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           )}
 
@@ -780,10 +1251,14 @@ export default function App() {
             <div className="space-y-6">
               
               {/* Header section */}
-              <div className="bg-white dark:bg-card-dark rounded-xl p-6 border border-slate-200 dark:border-slate-800/80 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                <div>
-                  <h3 className="font-extrabold text-slate-800 dark:text-white text-base">ระบบจัดการโครงการ (Projects Management)</h3>
-                  <p className="text-xs text-slate-400 mt-1">
+              <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-950 dark:from-slate-950 dark:via-card-dark dark:to-slate-900 border border-slate-200 dark:border-slate-800/80 rounded-2xl p-6 relative overflow-hidden shadow-luxury flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-left text-white">
+                <div className="absolute right-0 top-0 -mt-10 -mr-10 w-32 h-32 rounded-full bg-accent/5 blur-2xl pointer-events-none" />
+                <div className="space-y-1 relative z-10">
+                  <h3 className="font-extrabold text-base tracking-tight text-white flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
+                    ระบบจัดการโครงการ (Projects Management)
+                  </h3>
+                  <p className="text-xs text-slate-350 font-medium">
                     ค้นหา ตรวจสอบข้อมูลร่าง และสร้างโครงการประเมินราคาบิ้วอินของ PP HOME ทั้งหมดอย่างเป็นระบบ
                   </p>
                 </div>
@@ -796,7 +1271,7 @@ export default function App() {
                     setNewProjectStatus('draft');
                     setIsCreatingProject(true);
                   }}
-                  className="flex items-center gap-1.5 bg-accent hover:bg-accent-dark text-slate-900 px-4 py-2.5 rounded-lg text-xs font-black shadow-luxury transition-all"
+                  className="relative z-10 flex items-center gap-1.5 bg-accent hover:bg-accent-dark text-slate-950 px-4.5 py-2.5 rounded-xl text-xs font-black shadow-luxury transition-all w-full md:w-auto justify-center"
                 >
                   <Plus className="h-4 w-4" /> สร้างโครงการใหม่
                 </button>
@@ -1192,10 +1667,14 @@ export default function App() {
               <div className="space-y-6">
                 
                 {/* Header section */}
-                <div className="bg-white dark:bg-card-dark rounded-xl p-6 border border-slate-200 dark:border-slate-800/80 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                  <div>
-                    <h3 className="font-extrabold text-slate-800 dark:text-white text-base">ฐานข้อมูลลูกค้า & พิกัดจัดส่ง (Customer Directory & Delivery Maps)</h3>
-                    <p className="text-xs text-slate-400 mt-1">
+                <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-950 dark:from-slate-950 dark:via-card-dark dark:to-slate-900 border border-slate-200 dark:border-slate-800/80 rounded-2xl p-6 relative overflow-hidden shadow-luxury flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-left text-white">
+                  <div className="absolute right-0 top-0 -mt-10 -mr-10 w-32 h-32 rounded-full bg-accent/5 blur-2xl pointer-events-none" />
+                  <div className="space-y-1 relative z-10">
+                    <h3 className="font-extrabold text-base tracking-tight text-white flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
+                      ฐานข้อมูลลูกค้า & พิกัดจัดส่ง (Customer Directory & Delivery Maps)
+                    </h3>
+                    <p className="text-xs text-slate-350 font-medium">
                       ระบบ CRM จัดการประวัติลูกค้า ที่อยู่พิกัดจัดส่งหน้างาน และวิเคราะห์ระยะขนส่งเพื่อประเมินงบประมาณการติดตั้งบิ้วอิน
                     </p>
                   </div>
@@ -1209,7 +1688,7 @@ export default function App() {
                       setNewCustCompany('');
                       setIsCreatingCustomer(true);
                     }}
-                    className="flex items-center gap-1.5 bg-accent hover:bg-accent-dark text-slate-900 px-4 py-2.5 rounded-lg text-xs font-black shadow-luxury transition-all"
+                    className="relative z-10 flex items-center gap-1.5 bg-accent hover:bg-accent-dark text-slate-950 px-4.5 py-2.5 rounded-xl text-xs font-black shadow-luxury transition-all w-full md:w-auto justify-center"
                   >
                     <Plus className="h-4 w-4" /> ลงทะเบียนลูกค้าใหม่
                   </button>
@@ -2121,6 +2600,26 @@ export default function App() {
                   }
                 `}</style>
 
+                {/* Header section */}
+                <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-950 dark:from-slate-950 dark:via-card-dark dark:to-slate-900 border border-slate-200 dark:border-slate-800/80 rounded-2xl p-6 relative overflow-hidden shadow-luxury flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-left text-white print:hidden">
+                  <div className="absolute right-0 top-0 -mt-10 -mr-10 w-32 h-32 rounded-full bg-accent/5 blur-2xl pointer-events-none" />
+                  <div className="space-y-1 relative z-10">
+                    <h3 className="font-extrabold text-base tracking-tight text-white flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
+                      ระบบวิเคราะห์รายงานสรุปผู้บริหาร (Executive BI Analytics)
+                    </h3>
+                    <p className="text-xs text-slate-350 font-medium">
+                      สรุปยอดโครงการ ต้นทุนวัสดุไม้ อุปกรณ์ฟิตติ้ง และข้อมูลค่าบริการปิดการขายเชิงสถิติของธุรกิจ PP HOME
+                    </p>
+                  </div>
+                  <button 
+                    onClick={startCreate}
+                    className="relative z-10 flex items-center gap-1.5 bg-accent hover:bg-accent-dark text-slate-950 px-4.5 py-2.5 rounded-xl text-xs font-black shadow-luxury transition-all w-full md:w-auto justify-center"
+                  >
+                    <Plus className="h-4 w-4" /> เขียนรายงานใหม่
+                  </button>
+                </div>
+
                 {/* EXECUTIVE ANALYTICS STATS CARDS */}
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4 print:hidden">
                   <div className="bg-white dark:bg-card-dark p-5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
@@ -2965,123 +3464,126 @@ export default function App() {
                   </button>
                 </div>
 
-                <div className="overflow-x-auto border rounded-xl dark:border-slate-800">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-slate-50 dark:bg-slate-900 text-slate-400 font-extrabold border-b border-slate-100 dark:border-slate-800">
-                        <th className="p-3">รหัสโมเดล</th>
-                        <th className="p-3">ชื่อสินค้าสำเร็จรูป</th>
-                        <th className="p-3">หมวดหลัก</th>
-                        <th className="p-3 text-center">สัญลักษณ์ปัจจุบัน</th>
-                        <th className="p-3">เปลี่ยนไอคอนสเปก</th>
-                        <th className="p-3 text-center">จัดการ</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {templates.map((tpl) => {
-                        const iconValue = templateIcons[tpl.id] || 'Hammer';
-                        const isCustomImage = iconValue.startsWith('http') || iconValue.startsWith('/') || iconValue.startsWith('data:image') || iconValue.startsWith('blob:') || iconValue.includes('.');
-                        const CurrentIcon = !isCustomImage ? (iconMap[iconValue] || Hammer) : null;
-                        
-                        return (
-                          <tr key={tpl.id} className="border-b border-slate-100 dark:border-slate-800/80 hover:bg-slate-50/50">
-                            <td className="p-3 font-mono text-slate-400 font-bold">{tpl.id}</td>
-                            <td className="p-3 font-bold text-slate-800 dark:text-white">{tpl.name}</td>
-                            <td className="p-3 text-slate-500 font-medium">{tpl.category}</td>
-                            <td className="p-3 flex items-center justify-center">
-                              <div className="h-8 w-8 rounded-lg bg-accent/10 flex items-center justify-center border border-accent/25 overflow-hidden">
-                                {isCustomImage ? (
-                                  <img src={iconValue} alt="Custom" className="h-5 w-5 object-contain rounded-md" />
-                                ) : (
-                                  CurrentIcon && <CurrentIcon className="h-4.5 w-4.5 text-accent-dark dark:text-accent" />
-                                )}
-                              </div>
-                            </td>
-                            <td className="p-3">
-                              <div className="flex items-center gap-2">
-                                {/* Lucide Dropdown */}
-                                <select
-                                  value={isCustomImage ? '' : iconValue}
-                                  onChange={(e) => {
-                                    const newVal = e.target.value;
-                                    if (newVal) {
-                                      setTemplateIcons(prev => ({
-                                        ...prev,
-                                        [tpl.id]: newVal
-                                      }));
-                                    }
-                                  }}
-                                  className="bg-slate-50 dark:bg-slate-900 border dark:border-slate-800 rounded px-2 py-1 text-slate-700 dark:text-slate-300 focus:outline-none text-[11px] max-w-[120px]"
-                                >
-                                  {isCustomImage && <option value="">(รูปภาพภายนอก)</option>}
-                                  {Object.keys(iconMap).map(key => (
-                                    <option key={key} value={key}>{key}</option>
-                                  ))}
-                                </select>
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 bg-slate-50/50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
+                  <div className="space-y-1 w-full sm:w-72 text-left">
+                    <label className="text-[10px] text-slate-400 font-bold block">เลือกแม่แบบเฟอร์นิเจอร์</label>
+                    <select
+                      value={customizerSelectedTplId}
+                      onChange={(e) => setCustomizerSelectedTplId(e.target.value)}
+                      className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none font-bold"
+                    >
+                      {templates.map(t => (
+                        <option key={t.id} value={t.id}>{t.name} ({t.category})</option>
+                      ))}
+                    </select>
+                  </div>
+                  
+                  {/* Selected Template Controls */}
+                  {(() => {
+                    const tpl = templates.find(t => t.id === customizerSelectedTplId);
+                    if (!tpl) return null;
+                    const iconValue = templateIcons[tpl.id] || 'Hammer';
+                    const isCustomImage = iconValue.startsWith('http') || iconValue.startsWith('/') || iconValue.startsWith('data:image') || iconValue.startsWith('blob:') || iconValue.includes('.');
+                    const CurrentIcon = !isCustomImage ? (iconMap[iconValue] || Hammer) : null;
+                    
+                    return (
+                      <div className="flex-1 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 w-full text-left">
+                        {/* Current Icon Preview */}
+                        <div className="flex items-center gap-3">
+                          <div className="h-10 w-10 rounded-lg bg-accent/10 flex items-center justify-center border border-accent/25 overflow-hidden flex-shrink-0">
+                            {isCustomImage ? (
+                              <img src={iconValue} alt="Custom" className="h-6 w-6 object-contain rounded-md" />
+                            ) : (
+                              CurrentIcon && <CurrentIcon className="h-5 w-5 text-accent-dark dark:text-accent" />
+                            )}
+                          </div>
+                          <div>
+                            <span className="text-[10px] text-slate-400 font-bold block">สัญลักษณ์ปัจจุบัน</span>
+                            <span className="font-extrabold text-slate-800 dark:text-white">{tpl.name}</span>
+                          </div>
+                        </div>
 
-                                {/* File Uploader */}
-                                <label 
-                                  className="cursor-pointer bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 p-1.5 rounded-lg border dark:border-slate-700 hover:text-accent hover:border-accent/40 transition-all flex items-center justify-center"
-                                  title="อัปโหลดไฟล์ภาพ"
-                                >
-                                  <Upload className="h-3.5 w-3.5" />
-                                  <input 
-                                    type="file" 
-                                    accept="image/*" 
-                                    className="hidden" 
-                                    onChange={(e) => {
-                                      const file = e.target.files?.[0];
-                                      if (file) {
-                                        const reader = new FileReader();
-                                        reader.onload = (event) => {
-                                          const base64 = event.target?.result as string;
-                                          setTemplateIcons(prev => ({
-                                            ...prev,
-                                            [tpl.id]: base64
-                                          }));
-                                        };
-                                        reader.readAsDataURL(file);
-                                      }
-                                    }}
-                                  />
-                                </label>
+                        {/* Control actions */}
+                        <div className="flex items-center gap-2 flex-wrap">
+                          {/* Lucide selector */}
+                          <select
+                            value={isCustomImage ? '' : iconValue}
+                            onChange={(e) => {
+                              const newVal = e.target.value;
+                              if (newVal) {
+                                setTemplateIcons(prev => ({
+                                  ...prev,
+                                  [tpl.id]: newVal
+                                }));
+                              }
+                            }}
+                            className="bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 text-slate-700 dark:text-slate-300 focus:outline-none font-bold"
+                          >
+                            {isCustomImage && <option value="">(รูปภาพภายนอก)</option>}
+                            {Object.keys(iconMap).map(key => (
+                              <option key={key} value={key}>{key}</option>
+                            ))}
+                          </select>
 
-                                {/* Link Uploader */}
-                                <button
-                                  onClick={() => {
-                                    const url = prompt('ระบุ URL ของรูปภาพจากภายนอก (เช่น https://example.com/logo.png หรือ /image.png):', isCustomImage ? iconValue : '');
-                                    if (url !== null) {
-                                      setTemplateIcons(prev => ({
-                                        ...prev,
-                                        [tpl.id]: url || 'Hammer'
-                                      }));
-                                    }
-                                  }}
-                                  className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 p-1.5 rounded-lg border dark:border-slate-700 hover:text-accent hover:border-accent/40 transition-all flex items-center justify-center"
-                                  title="ใส่ลิงก์รูปภาพภายนอก"
-                                >
-                                  <Link2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </td>
-                            <td className="p-3 text-center">
-                              <button 
-                                onClick={() => {
-                                  setTemplateIcons(prev => ({
-                                    ...prev,
-                                    [tpl.id]: 'Hammer'
-                                  }));
-                                }}
-                                className="text-[10px] text-slate-400 hover:text-danger font-bold"
-                              >
-                                ลบสเปก
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                          {/* Image File Uploader */}
+                          <label className="cursor-pointer bg-slate-900 text-white dark:bg-slate-800 border dark:border-slate-700 px-3 py-1.5 rounded font-bold hover:bg-accent hover:text-slate-900 transition-all flex items-center gap-1.5">
+                            <Upload className="h-3.5 w-3.5" /> อัปภาพ
+                            <input 
+                              type="file" 
+                              accept="image/*" 
+                              className="hidden" 
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) {
+                                  const reader = new FileReader();
+                                  reader.onload = (event) => {
+                                    const base64 = event.target?.result as string;
+                                    setTemplateIcons(prev => ({
+                                      ...prev,
+                                      [tpl.id]: base64
+                                    }));
+                                  };
+                                  reader.readAsDataURL(file);
+                                }
+                              }}
+                            />
+                          </label>
+
+                          {/* Link URL Prompt */}
+                          <button
+                            onClick={() => {
+                              const url = prompt('ระบุ URL ของรูปภาพจากภายนอก:', isCustomImage ? iconValue : '');
+                              if (url !== null) {
+                                setTemplateIcons(prev => ({
+                                  ...prev,
+                                  [tpl.id]: url || 'Hammer'
+                                }));
+                              }
+                            }}
+                            className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-750 dark:text-slate-305 px-3 py-1.5 rounded border dark:border-slate-700 font-bold transition-all flex items-center gap-1.5"
+                          >
+                            <Link2 className="h-3.5 w-3.5" /> ใส่ลิงก์ URL
+                          </button>
+
+                          {/* Delete/Reset */}
+                          <button
+                            onClick={() => {
+                              if (confirm('คุณต้องการรีเซ็ตไอคอนของแม่แบบนี้กลับไปเป็นแบบไอคอนเริ่มต้นใช่หรือไม่?')) {
+                                setTemplateIcons(prev => {
+                                  const copy = { ...prev };
+                                  delete copy[tpl.id];
+                                  return copy;
+                                });
+                              }
+                            }}
+                            className="text-danger hover:underline font-bold px-2 py-1"
+                          >
+                            รีเซ็ตไอคอน
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -3358,6 +3860,7 @@ export default function App() {
                               return [...prev, editingTemplate];
                             }
                           });
+                          setManagerSelectedTplId(editingTemplate.id);
                           setEditingTemplate(null);
                           alert('บันทึกข้อมูลเทมเพลตเฟอร์นิเจอร์สำเร็จ!');
                         }}
@@ -3369,66 +3872,77 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Templates List Table */}
-                <div className="overflow-x-auto border rounded-xl dark:border-slate-800">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="bg-slate-50 dark:bg-slate-900 text-slate-400 font-extrabold border-b border-slate-100 dark:border-slate-800">
-                        <th className="p-3">รหัสโมเดล</th>
-                        <th className="p-3">ชื่อสินค้าสำเร็จรูป</th>
-                        <th className="p-3">หมวดหมู่</th>
-                        <th className="p-3 text-center">ขนาดเริ่มต้น (มม.)</th>
-                        <th className="p-3 text-center">วัสดุที่ผูก</th>
-                        <th className="p-3 text-center">ฟิตติ้งที่ใช้</th>
-                        <th className="p-3 text-center">จัดการสเปก</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {templates.map((tpl) => {
-                        const matNames = tpl.materialIds.map(id => {
-                          const mat = materials.find(m => m.id === id);
-                          return mat ? mat.color : null;
-                        }).filter(Boolean).join(' + ');
+                {/* Templates List Dropdown Selector */}
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4 bg-slate-50/50 dark:bg-slate-900/60 p-4 rounded-xl border border-slate-200 dark:border-slate-800 text-xs">
+                  <div className="space-y-1 w-full sm:w-72 text-left">
+                    <label className="text-[10px] text-slate-400 font-bold block">เลือกโครงสร้างเทมเพลตเฟอร์นิเจอร์</label>
+                    <select
+                      value={managerSelectedTplId}
+                      onChange={(e) => {
+                        setManagerSelectedTplId(e.target.value);
+                        const tpl = templates.find(t => t.id === e.target.value);
+                        if (tpl) {
+                          setEditingTemplate(tpl);
+                        }
+                      }}
+                      className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none font-bold"
+                    >
+                      {templates.map(t => (
+                        <option key={t.id} value={t.id}>{t.name} ({t.category})</option>
+                      ))}
+                    </select>
+                  </div>
 
-                        const totalHwCount = tpl.hardwareIds.reduce((sum, h) => sum + h.quantity, 0);
+                  {/* Actions for Selected Template */}
+                  {(() => {
+                    const tpl = templates.find(t => t.id === managerSelectedTplId);
+                    if (!tpl) return null;
+                    const matNames = tpl.materialIds.map(id => {
+                      const mat = materials.find(m => m.id === id);
+                      return mat ? mat.color : null;
+                    }).filter(Boolean).join(' + ');
+                    const totalHwCount = tpl.hardwareIds.reduce((sum, h) => sum + h.quantity, 0);
 
-                        return (
-                          <tr key={tpl.id} className="border-b border-slate-100 dark:border-slate-800/80 hover:bg-slate-50/50">
-                            <td className="p-3 font-mono text-slate-400 font-bold">{tpl.id}</td>
-                            <td className="p-3 font-bold text-slate-800 dark:text-white">{tpl.name}</td>
-                            <td className="p-3 text-slate-500 font-medium">{tpl.category}</td>
-                            <td className="p-3 text-center font-semibold text-slate-600 dark:text-slate-400">
-                              {tpl.defaultWidth}x{tpl.defaultHeight}x{tpl.defaultDepth}
-                            </td>
-                            <td className="p-3 text-center text-slate-500 font-medium truncate max-w-[120px]">
-                              {matNames || <span className="text-slate-400 italic">ไม่ระบุ</span>}
-                            </td>
-                            <td className="p-3 text-center font-bold text-slate-600 dark:text-slate-300">
-                              {totalHwCount > 0 ? `${totalHwCount} ชิ้น` : 'ไม่มี'}
-                            </td>
-                            <td className="p-3 text-center space-x-2">
-                              <button 
-                                onClick={() => setEditingTemplate(tpl)}
-                                className="text-[10px] text-accent hover:underline font-bold"
-                              >
-                                แก้ไขโครงตู้
-                              </button>
-                              <button 
-                                onClick={() => {
-                                  if (confirm(`คุณต้องการลบเทมเพลต "${tpl.name}" ใช่หรือไม่?`)) {
-                                    setTemplates(prev => prev.filter(t => t.id !== tpl.id));
-                                  }
-                                }}
-                                className="text-[10px] text-danger hover:underline font-bold"
-                              >
-                                ลบ
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                    return (
+                      <div className="flex-1 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 w-full text-left">
+                        <div>
+                          <span className="text-[10px] text-slate-400 font-bold block">รายละเอียดเริ่มต้น</span>
+                          <div className="font-bold text-slate-800 dark:text-white flex items-center gap-1.5 flex-wrap">
+                            <span>{tpl.name}</span>
+                            <span className="text-slate-400 font-normal">|</span>
+                            <span>{tpl.defaultWidth}x{tpl.defaultHeight}x{tpl.defaultDepth} มม.</span>
+                            <span className="text-slate-400 font-normal">|</span>
+                            <span className="text-slate-500 font-semibold">{matNames || 'ไม่ระบุวัสดุ'}</span>
+                            <span className="text-slate-400 font-normal">|</span>
+                            <span className="text-slate-500 font-semibold">{totalHwCount > 0 ? `ฟิตติ้ง ${totalHwCount} ชิ้น` : 'ไม่มีฟิตติ้ง'}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => setEditingTemplate(tpl)}
+                            className="bg-slate-900 hover:bg-accent text-white hover:text-slate-900 px-3.5 py-1.5 rounded font-bold transition-all"
+                          >
+                            แก้ไขโครงสร้างตู้
+                          </button>
+                          <button
+                            onClick={() => {
+                              if (confirm(`คุณต้องการลบเทมเพลต "${tpl.name}" ใช่หรือไม่?`)) {
+                                const remaining = templates.filter(t => t.id !== tpl.id);
+                                setTemplates(remaining);
+                                if (remaining.length > 0) {
+                                  setManagerSelectedTplId(remaining[0].id);
+                                }
+                              }
+                            }}
+                            className="text-danger hover:underline font-bold px-2 py-1"
+                          >
+                            ลบเทมเพลต
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             </div>
@@ -3681,19 +4195,23 @@ export default function App() {
                 `}</style>
 
                 {/* Dashboard Header */}
-                <div className="bg-white dark:bg-card-dark rounded-xl p-6 border border-slate-200 dark:border-slate-800/80 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4 print:hidden">
-                  <div className="flex items-center gap-3">
-                    <div className="p-3 bg-accent/10 rounded-xl border border-accent/30 text-accent">
+                <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-950 dark:from-slate-950 dark:via-card-dark dark:to-slate-900 border border-slate-200 dark:border-slate-800/80 rounded-2xl p-6 relative overflow-hidden shadow-luxury flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-left text-white print:hidden">
+                  <div className="absolute right-0 top-0 -mt-10 -mr-10 w-32 h-32 rounded-full bg-accent/5 blur-2xl pointer-events-none" />
+                  <div className="flex items-center gap-3 relative z-10">
+                    <div className="p-3 bg-accent/15 rounded-xl border border-accent/20 text-accent">
                       <ReceiptText className="h-6 w-6" />
                     </div>
                     <div>
-                      <h3 className="font-extrabold text-slate-800 dark:text-white text-base">ระบบจัดการใบเสนอราคาและสัญญาว่าจ้าง (Quotation Manager)</h3>
-                      <p className="text-xs text-slate-400 mt-1">คลังประวัติใบเสนอราคา ออกเอกสารสัญญา และสแกนชำระมัดจำ</p>
+                      <h3 className="font-extrabold text-base tracking-tight text-white flex items-center gap-2">
+                        <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
+                        ระบบจัดการใบเสนอราคาและสัญญาว่าจ้าง (Quotation Manager)
+                      </h3>
+                      <p className="text-xs text-slate-355 font-medium">คลังประวัติใบเสนอราคา ออกเอกสารสัญญา และสแกนชำระมัดจำ</p>
                     </div>
                   </div>
                   <button 
                     onClick={startCreate}
-                    className="flex items-center gap-1.5 bg-accent hover:bg-accent-dark text-slate-900 px-4 py-2 rounded-xl text-xs font-black shadow-luxury transition-all"
+                    className="relative z-10 flex items-center gap-1.5 bg-accent hover:bg-accent-dark text-slate-955 px-4.5 py-2.5 rounded-xl text-xs font-black shadow-luxury transition-all w-full md:w-auto justify-center"
                   >
                     <Plus className="h-4 w-4" /> สร้างใบเสนอราคาใหม่
                   </button>
@@ -4842,6 +5360,61 @@ export default function App() {
                                 className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
                               />
                             </div>
+                            
+                            {/* Image Selector Grid Item */}
+                            <div className="space-y-1 col-span-1 sm:col-span-2">
+                              <label className="text-[10px] text-slate-400 font-bold block">รูปภาพประกอบวัสดุ</label>
+                              <div className="flex items-center gap-2 bg-white dark:bg-slate-800 border dark:border-slate-700 rounded p-1">
+                                {editingMainMaterial.imageUrl ? (
+                                  <div className="relative h-7 w-7 border rounded overflow-hidden flex-shrink-0">
+                                    <img src={editingMainMaterial.imageUrl} alt="Preview" className="h-full w-full object-cover" />
+                                    <button 
+                                      type="button" 
+                                      onClick={() => setEditingMainMaterial({ ...editingMainMaterial, imageUrl: undefined })}
+                                      className="absolute inset-0 bg-red-650/80 text-white text-[8px] font-bold flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity"
+                                    >
+                                      ลบภาพ
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <div className="h-7 w-7 bg-slate-100 dark:bg-slate-900 border rounded flex items-center justify-center text-[8px] text-slate-400 font-bold flex-shrink-0">
+                                    ไม่มี
+                                  </div>
+                                )}
+                                
+                                <label className="cursor-pointer bg-slate-900 text-white dark:bg-slate-800 border dark:border-slate-700 px-2 py-1 rounded text-[10px] font-bold hover:bg-accent hover:text-slate-900 transition-all flex items-center gap-1">
+                                  <Upload className="h-3 w-3" /> อัปภาพ
+                                  <input 
+                                    type="file"
+                                    accept="image/*"
+                                    className="hidden"
+                                    onChange={(e) => {
+                                      const file = e.target.files?.[0];
+                                      if (file) {
+                                        const reader = new FileReader();
+                                        reader.onload = (ev) => {
+                                          setEditingMainMaterial({ ...editingMainMaterial, imageUrl: ev.target?.result as string });
+                                        };
+                                        reader.readAsDataURL(file);
+                                      }
+                                    }}
+                                  />
+                                </label>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    const url = prompt('ระบุ URL ของรูปภาพวัสดุภายนอก:', editingMainMaterial.imageUrl || '');
+                                    if (url !== null) {
+                                      setEditingMainMaterial({ ...editingMainMaterial, imageUrl: url || undefined });
+                                    }
+                                  }}
+                                  className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-750 dark:text-slate-350 px-2 py-1 rounded border dark:border-slate-700 text-[10px] font-bold transition-all flex items-center gap-1"
+                                >
+                                  <Link2 className="h-3 w-3" /> URL
+                                </button>
+                              </div>
+                            </div>
+
                             <div className="space-y-1 flex items-end">
                               <button
                                 onClick={() => {
@@ -5111,6 +5684,61 @@ export default function App() {
                                   className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
                                 />
                               </div>
+                              
+                              {/* Image Selector Grid Item */}
+                              <div className="space-y-1 col-span-1 sm:col-span-2">
+                                <label className="text-[10px] text-slate-400 font-bold block">รูปภาพประกอบอุปกรณ์</label>
+                                <div className="flex items-center gap-2 bg-white dark:bg-slate-800 border dark:border-slate-700 rounded p-1">
+                                  {editingMainHardware.imageUrl ? (
+                                    <div className="relative h-7 w-7 border rounded overflow-hidden flex-shrink-0">
+                                      <img src={editingMainHardware.imageUrl} alt="Preview" className="h-full w-full object-cover" />
+                                      <button 
+                                        type="button" 
+                                        onClick={() => setEditingMainHardware({ ...editingMainHardware, imageUrl: undefined })}
+                                        className="absolute inset-0 bg-red-655/80 text-white text-[8px] font-bold flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity"
+                                      >
+                                        ลบภาพ
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <div className="h-7 w-7 bg-slate-100 dark:bg-slate-900 border rounded flex items-center justify-center text-[8px] text-slate-400 font-bold flex-shrink-0">
+                                      ไม่มี
+                                    </div>
+                                  )}
+                                  
+                                  <label className="cursor-pointer bg-slate-900 text-white dark:bg-slate-800 border dark:border-slate-700 px-2 py-1 rounded text-[10px] font-bold hover:bg-accent hover:text-slate-900 transition-all flex items-center gap-1">
+                                    <Upload className="h-3 w-3" /> อัปภาพ
+                                    <input 
+                                      type="file"
+                                      accept="image/*"
+                                      className="hidden"
+                                      onChange={(e) => {
+                                        const file = e.target.files?.[0];
+                                        if (file) {
+                                          const reader = new FileReader();
+                                          reader.onload = (ev) => {
+                                            setEditingMainHardware({ ...editingMainHardware, imageUrl: ev.target?.result as string });
+                                          };
+                                          reader.readAsDataURL(file);
+                                        }
+                                      }}
+                                    />
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const url = prompt('ระบุ URL ของรูปภาพฟิตติ้งภายนอก:', editingMainHardware.imageUrl || '');
+                                      if (url !== null) {
+                                        setEditingMainHardware({ ...editingMainHardware, imageUrl: url || undefined });
+                                      }
+                                    }}
+                                    className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-750 dark:text-slate-350 px-2 py-1 rounded border dark:border-slate-700 text-[10px] font-bold transition-all flex items-center gap-1"
+                                  >
+                                    <Link2 className="h-3 w-3" /> URL
+                                  </button>
+                                </div>
+                              </div>
+
                               <div className="space-y-1 col-span-2 flex items-end">
                                 <button
                                   onClick={() => {
@@ -5321,6 +5949,27 @@ export default function App() {
                               className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 dark:bg-slate-900 dark:border-slate-800 px-3 py-1.5 rounded-lg text-slate-500 text-xs font-semibold"
                             >
                               <Plus className="h-3.5 w-3.5" /> เพิ่มรายการ
+                            </button>
+                            <button 
+                              onClick={() => {
+                                const headers = ['ชื่อรายการ', 'วัสดุ', 'หนา (มม.)', 'กว้าง (มม.)', 'ยาว/สูง (มม.)', 'จำนวน', 'หน่วย', 'ราคาต่อหน่วย (฿)', 'ราคารวม (฿)', 'หมวดหมู่'];
+                                const rows = boqItems.map(item => [
+                                  item.name,
+                                  item.materialName || '',
+                                  item.thickness || 0,
+                                  item.width || 0,
+                                  item.height || 0,
+                                  item.quantity,
+                                  item.unit,
+                                  item.unitPrice,
+                                  item.totalPrice,
+                                  item.type === 'material' ? 'วัสดุ' : item.type === 'hardware' ? 'อุปกรณ์ฟิตติ้ง' : item.type === 'labor' ? 'ค่าแรง' : 'บริการ'
+                                ]);
+                                downloadCSV(headers, rows, `BOQ_${currentProject.code || 'Draft'}.csv`);
+                              }}
+                              className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 dark:bg-slate-900 dark:border-slate-800 px-3 py-1.5 rounded-lg text-slate-500 text-xs font-semibold hover:bg-slate-100 transition-all"
+                            >
+                              <FileSpreadsheet className="h-3.5 w-3.5 text-success" /> ส่งออก CSV
                             </button>
                           </div>
                         </div>
@@ -5610,28 +6259,28 @@ export default function App() {
                     </div>
                   )}
 
-                  {/* Wardrobe Visualization Preview Drawer */}
-                  <WardrobeViewer 
-                    width={width}
-                    height={height}
-                    depth={depth}
-                    numDrawers={numDrawers}
-                    numDoors={numDoors}
-                    numShelves={numShelves}
-                    woodColor={materials.find(m => m.id === selectedMainMaterialId)?.texture || '#D4AF37'}
-                    materialName={materials.find(m => m.id === selectedMainMaterialId)?.name || 'HMR'}
-                  />
-
                   {/* BOQ Info panel metadata */}
                   <div className="bg-white dark:bg-card-dark rounded-xl border border-slate-200 dark:border-slate-800/80 p-5 shadow-sm space-y-4">
                     <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">ข้อมูล BOQ เอกสาร</h3>
-                      <button className="text-[10px] text-accent font-bold hover:underline">แก้ไขหัวข้อ</button>
+                      <button 
+                        onClick={() => {
+                          setNewProjectName(currentProject.name);
+                          setNewProjectCustomerName(currentProject.customerName);
+                          setNewProjectRoomName(currentProject.roomName);
+                          setNewProjectStatus(currentProject.status);
+                          setIsCreatingProject(false);
+                          setIsEditingProjectHeading(true);
+                        }}
+                        className="text-[10px] text-accent font-bold hover:underline"
+                      >
+                        แก้ไขหัวข้อ
+                      </button>
                     </div>
                     <div className="space-y-2.5 text-xs font-semibold">
                       <div className="flex justify-between">
                         <span className="text-slate-400">รหัส BOQ:</span>
-                        <span className="text-slate-800 dark:text-white">{currentProject.code}</span>
+                        <span className="text-slate-800 dark:text-white font-mono">{currentProject.code}</span>
                       </div>
                       <div className="flex justify-between">
                         <span className="text-slate-400">โครงการ:</span>
@@ -5652,6 +6301,18 @@ export default function App() {
                     </div>
                   </div>
 
+                  {/* Wardrobe Visualization Preview Drawer */}
+                  <WardrobeViewer 
+                    width={width}
+                    height={height}
+                    depth={depth}
+                    numDrawers={numDrawers}
+                    numDoors={numDoors}
+                    numShelves={numShelves}
+                    woodColor={materials.find(m => m.id === selectedMainMaterialId)?.texture || '#D4AF37'}
+                    materialName={materials.find(m => m.id === selectedMainMaterialId)?.name || 'HMR'}
+                  />
+
                   {/* Floating AI Panel (Only visible when active BOQ tab is on, for helper access) */}
                   {wizardStep !== 5 && (
                     <AIEstimatorPanel 
@@ -5669,13 +6330,30 @@ export default function App() {
           {activeTab === 'templates' && (
             <div className="space-y-6">
               {/* Header & Filter Controls */}
-              <div className="bg-white dark:bg-card-dark rounded-xl p-6 border border-slate-200 dark:border-slate-800/80 shadow-sm space-y-4">
+              <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-950 dark:from-slate-950 dark:via-card-dark dark:to-slate-900 border border-slate-200 dark:border-slate-800/80 rounded-2xl p-6 relative overflow-hidden shadow-luxury space-y-4 text-white text-left">
+                <div className="absolute right-0 top-0 -mt-10 -mr-10 w-32 h-32 rounded-full bg-accent/5 blur-2xl pointer-events-none" />
                 <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-                  <div>
-                    <h3 className="font-extrabold text-slate-800 dark:text-white text-base">คลังแบบตู้เฟอร์นิเจอร์บิลต์อิน (Furniture Template Library)</h3>
-                    <p className="text-xs text-slate-400 mt-1">เลือกรูปแบบเฟอร์นิเจอร์ตั้งต้นที่ผ่านการคัดสรรสไตล์ Luxury เพื่อนำไปคำนวณปรับแต่งโครงตู้และบิลด์ BOQ ได้ภายในคลิกเดียว</p>
+                  <div className="space-y-1 relative z-10">
+                    <h3 className="font-extrabold text-base tracking-tight text-white flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
+                      คลังแบบตู้เฟอร์นิเจอร์บิลต์อิน (Furniture Template Library)
+                    </h3>
+                    <p className="text-xs text-slate-350 font-medium">เลือกรูปแบบเฟอร์นิเจอร์ตั้งต้นที่ผ่านการคัดสรรสไตล์ Luxury เพื่อนำไปคำนวณปรับแต่งโครงตู้และบิลด์ BOQ ได้ภายในคลิกเดียว</p>
                   </div>
-                  <button className="flex items-center gap-1 bg-accent hover:bg-accent-dark text-slate-900 px-4 py-2 rounded-lg text-xs font-black shadow-luxury transition-all">
+                  <button 
+                    onClick={() => {
+                      setEditingTplObj(null);
+                      setNewTplName('');
+                      setNewTplCategory('ตู้เสื้อผ้า & Walk-in Closet');
+                      setNewTplW(3000);
+                      setNewTplH(2400);
+                      setNewTplD(600);
+                      setNewTplImg('Hammer');
+                      setIsCreatingNewTpl(true);
+                      setIsEditingTplModalOpen(true);
+                    }}
+                    className="relative z-10 flex items-center gap-1 bg-accent hover:bg-accent-dark text-slate-955 px-4.5 py-2.5 rounded-xl text-xs font-black shadow-luxury transition-all w-full md:w-auto justify-center"
+                  >
                     <Plus className="h-4 w-4" /> ออกแบบ Template ใหม่
                   </button>
                 </div>
@@ -5751,28 +6429,67 @@ export default function App() {
                           })()}
                         </div>
 
-                        {isWardrobe ? (
-                          <img src="/wardrobe.png" alt={tpl.name} className="w-full h-full object-cover" />
-                        ) : isKitchen ? (
-                          <img src="/kitchen.png" alt={tpl.name} className="w-full h-full object-cover" />
-                        ) : tpl.id === 'tpl-tv-console' ? (
-                          <img src="/tvconsole.png" alt={tpl.name} className="w-full h-full object-cover" />
-                        ) : (
-                          // Large central icon instead of generic placeholder SVG
-                          (() => {
-                            const iconValue = templateIcons[tpl.id] || 'Hammer';
-                            const isCustomImage = iconValue.startsWith('http') || iconValue.startsWith('/') || iconValue.startsWith('data:image') || iconValue.startsWith('blob:') || iconValue.includes('.');
-                            const iconProp = isCustomImage ? iconValue : (iconMap[iconValue] || Hammer);
-                            return (
-                              <div className="transform scale-125">
-                                <LuxuryIcon icon={iconProp} size="xl" variant="gold" className="pointer-events-none" />
-                              </div>
-                            );
-                          })()
-                        )}
+                        {(() => {
+                          const iconValue = templateIcons[tpl.id] || '';
+                          const isCustomImage = iconValue.startsWith('http') || iconValue.startsWith('/') || iconValue.startsWith('data:image') || iconValue.startsWith('blob:') || iconValue.includes('.');
+                          
+                          if (isCustomImage) {
+                            return <img src={iconValue} alt={tpl.name} className="w-full h-full object-cover" />;
+                          }
+                          
+                          // Default hardcoded image checks for backwards compatibility
+                          if (tpl.id === 'tpl-wardrobe-4d' || tpl.id === 'tpl-walkin-closet') {
+                            return <img src="/wardrobe.png" alt={tpl.name} className="w-full h-full object-cover" />;
+                          }
+                          if (tpl.id === 'tpl-kitchen-counter' || tpl.id === 'tpl-pantry') {
+                            return <img src="/kitchen.png" alt={tpl.name} className="w-full h-full object-cover" />;
+                          }
+                          if (tpl.id === 'tpl-tv-console') {
+                            return <img src="/tvconsole.png" alt={tpl.name} className="w-full h-full object-cover" />;
+                          }
+                          if (tpl.id === 'tpl-bookshelf') {
+                            return <img src="/bookshelf.png" alt={tpl.name} className="w-full h-full object-cover" />;
+                          }
+                          if (tpl.id === 'tpl-vanity-desk') {
+                            return <img src="/vanity.png" alt={tpl.name} className="w-full h-full object-cover" />;
+                          }
+                          if (tpl.id === 'tpl-bathroom-cabinet') {
+                            return <img src="/bathroom_cabinet.png" alt={tpl.name} className="w-full h-full object-cover" />;
+                          }
+                          if (tpl.id === 'tpl-reception-desk') {
+                            return <img src="/reception_counter.png" alt={tpl.name} className="w-full h-full object-cover" />;
+                          }
+                          
+                          // Fallback to large icon
+                          const iconProp = iconMap[iconValue] || Hammer;
+                          return (
+                            <div className="transform scale-125">
+                              <LuxuryIcon icon={iconProp} size="xl" variant="gold" className="pointer-events-none" />
+                            </div>
+                          );
+                        })()}
                         <span className="absolute top-2 right-2 bg-slate-900/65 text-white font-mono text-[9px] font-bold px-1.5 py-0.5 rounded shadow">
                           {tpl.defaultWidth}x{tpl.defaultHeight}x{tpl.defaultDepth} มม.
                         </span>
+                        
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingTplObj(tpl);
+                            setNewTplName(tpl.name);
+                            setNewTplCategory(tpl.category);
+                            setNewTplW(tpl.defaultWidth);
+                            setNewTplH(tpl.defaultHeight);
+                            setNewTplD(tpl.defaultDepth);
+                            setNewTplImg(templateIcons[tpl.id] || '');
+                            setIsCreatingNewTpl(false);
+                            setIsEditingTplModalOpen(true);
+                          }}
+                          className="absolute top-2 right-24 bg-slate-900/65 text-white hover:text-accent font-bold p-1 rounded shadow transition-all hover:bg-slate-800 flex items-center justify-center"
+                          title="แก้ไขรูปภาพและรายละเอียด Template"
+                        >
+                          <Edit2 className="h-3 w-3" />
+                        </button>
                       </div>
 
                       {/* Content Card Body */}
@@ -5834,22 +6551,210 @@ export default function App() {
 
           {/* TABS: MATERIALS LIBRARY */}
           {activeTab === 'materials' && (
-            <div className="bg-white dark:bg-card-dark rounded-xl border border-slate-200 dark:border-slate-800/80 shadow-sm p-6 space-y-4">
-              <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800">
-                <div>
-                  <h3 className="font-extrabold text-slate-800 dark:text-white text-base">คลังวัสดุแผ่นไม้ดิบและตกแต่ง (Raw Materials Library)</h3>
-                  <p className="text-xs text-slate-400">แก้ไขข้อมูลราคาต้นทุน ขนาดบอร์ด และเปรียบเทียบไม้แต่ละยี่ห้อได้จากที่นี่</p>
+            <div className="space-y-6">
+              {/* Header section */}
+              <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-950 dark:from-slate-950 dark:via-card-dark dark:to-slate-900 border border-slate-200 dark:border-slate-800/80 rounded-2xl p-6 relative overflow-hidden shadow-luxury flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-left text-white">
+                <div className="absolute right-0 top-0 -mt-10 -mr-10 w-32 h-32 rounded-full bg-accent/5 blur-2xl pointer-events-none" />
+                <div className="space-y-1 relative z-10">
+                  <h3 className="font-extrabold text-base tracking-tight text-white flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
+                    คลังวัสดุแผ่นไม้ดิบและตกแต่ง (Raw Materials Library)
+                  </h3>
+                  <p className="text-xs text-slate-355 font-medium">แก้ไขข้อมูลราคาต้นทุน ขนาดบอร์ด และเปรียบเทียบไม้แต่ละยี่ห้อได้จากที่นี่</p>
                 </div>
-                <button className="flex items-center gap-1 bg-accent hover:bg-accent-dark text-slate-900 px-3 py-1.5 rounded-lg text-xs font-bold">
-                  <Plus className="h-3.5 w-3.5" /> เพิ่มวัสดุใหม่
+                <button 
+                  onClick={() => {
+                    setEditingMainMaterial({
+                      id: 'mat-custom-' + Date.now(),
+                      code: 'MAT-NEW',
+                      name: '',
+                      category: 'ไม้โครงสร้างหลัก HMR',
+                      thickness: 16,
+                      width: 1220,
+                      height: 2440,
+                      costPerSheet: 450,
+                      supplier: 'PP Suppliers',
+                      leadTime: 3,
+                      wastePercentage: 5,
+                      texture: '#D4AF37',
+                      color: 'gold',
+                      status: 'active'
+                    });
+                  }}
+                  className="relative z-10 flex items-center gap-1.5 bg-accent hover:bg-accent-dark text-slate-955 px-4.5 py-2.5 rounded-xl text-xs font-black shadow-luxury transition-all w-full md:w-auto justify-center"
+                >
+                  <Plus className="h-4 w-4" /> เพิ่มวัสดุใหม่
                 </button>
               </div>
+
+              <div className="bg-white dark:bg-card-dark rounded-xl border border-slate-200 dark:border-slate-800/80 shadow-sm p-6 space-y-4">
+
+              {/* Material Editor (Inline Box) inside Settings Raw Materials Library */}
+              {editingMainMaterial && (
+                <div className="bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-accent/35 space-y-3 text-xs mb-4 text-left">
+                  <div className="flex justify-between items-center pb-2 border-b dark:border-slate-800">
+                    <h5 className="font-bold text-accent">
+                      {materials.some(m => m.id === editingMainMaterial.id) ? '🔧 แก้ไขข้อมูลแผ่นไม้' : '➕ เพิ่มวัสดุใหม่'}
+                    </h5>
+                    <button onClick={() => setEditingMainMaterial(null)} className="text-[10px] text-slate-400 hover:text-slate-205 font-bold">ยกเลิก [X]</button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-400 font-bold block">ชื่อวัสดุแผ่นไม้</label>
+                      <input 
+                        type="text" 
+                        value={editingMainMaterial.name} 
+                        onChange={(e) => setEditingMainMaterial({ ...editingMainMaterial, name: e.target.value })} 
+                        className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-400 font-bold block">หมวดหมู่ไม้</label>
+                      <select 
+                        value={editingMainMaterial.category} 
+                        onChange={(e) => setEditingMainMaterial({ ...editingMainMaterial, category: e.target.value })} 
+                        className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
+                      >
+                        <option value="ไม้โครงสร้างหลัก HMR">ไม้โครงสร้างหลัก HMR</option>
+                        <option value="ไม้แผ่นหลัง backing">ไม้แผ่นหลัง backing</option>
+                        <option value="ไม้อัด Plywood">ไม้อัด Plywood</option>
+                        <option value="กระจกและหินตกแต่ง">กระจกและหินตกแต่ง</option>
+                        <option value="หินท็อปครัว">หินท็อปครัว</option>
+                      </select>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-400 font-bold block">ราคาส่ง/แผ่น (฿)</label>
+                      <input 
+                        type="number" 
+                        value={editingMainMaterial.costPerSheet} 
+                        onChange={(e) => setEditingMainMaterial({ ...editingMainMaterial, costPerSheet: parseFloat(e.target.value) || 0 })} 
+                        className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-400 font-bold block">ความหนา (มม.)</label>
+                      <input 
+                        type="number" 
+                        value={editingMainMaterial.thickness} 
+                        onChange={(e) => setEditingMainMaterial({ ...editingMainMaterial, thickness: parseFloat(e.target.value) || 0 })} 
+                        className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-400 font-bold block">ผู้จัดจำหน่าย (Supplier)</label>
+                      <input 
+                        type="text" 
+                        value={editingMainMaterial.supplier} 
+                        onChange={(e) => setEditingMainMaterial({ ...editingMainMaterial, supplier: e.target.value })} 
+                        className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-400 font-bold block">รหัสวัสดุ (Code)</label>
+                      <input 
+                        type="text" 
+                        value={editingMainMaterial.code} 
+                        onChange={(e) => setEditingMainMaterial({ ...editingMainMaterial, code: e.target.value })} 
+                        className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-400 font-bold block">ค่าเผื่อเสีย (%)</label>
+                      <input 
+                        type="number" 
+                        value={editingMainMaterial.wastePercentage} 
+                        onChange={(e) => setEditingMainMaterial({ ...editingMainMaterial, wastePercentage: parseInt(e.target.value) || 0 })} 
+                        className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
+                      />
+                    </div>
+
+                    {/* Image Selector Grid Item */}
+                    <div className="space-y-1 col-span-1 sm:col-span-2">
+                      <label className="text-[10px] text-slate-400 font-bold block">รูปภาพประกอบวัสดุ</label>
+                      <div className="flex items-center gap-2 bg-white dark:bg-slate-800 border dark:border-slate-700 rounded p-1">
+                        {editingMainMaterial.imageUrl ? (
+                          <div className="relative h-7 w-7 border rounded overflow-hidden flex-shrink-0">
+                            <img src={editingMainMaterial.imageUrl} alt="Preview" className="h-full w-full object-cover" />
+                            <button 
+                              type="button" 
+                              onClick={() => setEditingMainMaterial({ ...editingMainMaterial, imageUrl: undefined })}
+                              className="absolute inset-0 bg-red-655/80 text-white text-[8px] font-bold flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity"
+                            >
+                              ลบภาพ
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="h-7 w-7 bg-slate-100 dark:bg-slate-900 border rounded flex items-center justify-center text-[8px] text-slate-400 font-bold flex-shrink-0">
+                            ไม่มี
+                          </div>
+                        )}
+                        
+                        <label className="cursor-pointer bg-slate-900 text-white dark:bg-slate-800 border dark:border-slate-700 px-2 py-1 rounded text-[10px] font-bold hover:bg-accent hover:text-slate-900 transition-all flex items-center gap-1">
+                          <Upload className="h-3 w-3" /> อัปภาพ
+                          <input 
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                const reader = new FileReader();
+                                reader.onload = (ev) => {
+                                  setEditingMainMaterial({ ...editingMainMaterial, imageUrl: ev.target?.result as string });
+                                };
+                                reader.readAsDataURL(file);
+                              }
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = prompt('ระบุ URL ของรูปภาพวัสดุภายนอก:', editingMainMaterial.imageUrl || '');
+                            if (url !== null) {
+                              setEditingMainMaterial({ ...editingMainMaterial, imageUrl: url || undefined });
+                            }
+                          }}
+                          className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-750 dark:text-slate-350 px-2 py-1 rounded border dark:border-slate-700 text-[10px] font-bold transition-all flex items-center gap-1"
+                        >
+                          <Link2 className="h-3 w-3" /> URL
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1 flex items-end">
+                      <button
+                        onClick={() => {
+                          if (!editingMainMaterial.name) {
+                            alert('กรุณากรอกชื่อวัสดุ');
+                            return;
+                          }
+                          setMaterials(prev => {
+                            const exists = prev.some(m => m.id === editingMainMaterial.id);
+                            if (exists) {
+                              return prev.map(m => m.id === editingMainMaterial.id ? editingMainMaterial : m);
+                            } else {
+                              return [...prev, editingMainMaterial];
+                            }
+                          });
+                          setEditingMainMaterial(null);
+                          alert('บันทึกวัสดุแผ่นไม้สำเร็จเรียบร้อย!');
+                        }}
+                        className="w-full bg-accent hover:bg-accent-dark text-slate-900 font-bold py-1.5 rounded-lg transition-all"
+                      >
+                        บันทึกวัสดุ
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="overflow-x-auto text-xs">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-50 dark:bg-slate-900/60 text-slate-400 font-extrabold border-b border-slate-100 dark:border-slate-800">
                       <th className="p-3">รหัส</th>
+                      <th className="p-3 text-center">รูปภาพ</th>
                       <th className="p-3">ชื่อไม้แผ่น</th>
                       <th className="p-3">ประเภทวัสดุ</th>
                       <th className="p-3 text-center">ความหนา (มม.)</th>
@@ -5857,12 +6762,24 @@ export default function App() {
                       <th className="p-3 text-right">ราคาส่ง/แผ่น (฿)</th>
                       <th className="p-3 text-center">ค่าเผื่อเสีย %</th>
                       <th className="p-3">ผู้ผลิต (Supplier)</th>
+                      <th className="p-3 text-center">จัดการ</th>
                     </tr>
                   </thead>
                   <tbody>
                     {materials.map(m => (
                       <tr key={m.id} className="border-b border-slate-100 dark:border-slate-800/80 hover:bg-slate-50/50">
                         <td className="p-3 font-mono font-bold text-accent">{m.code}</td>
+                        <td className="p-3 text-center">
+                          <div className="flex items-center justify-center">
+                            {m.imageUrl ? (
+                              <img src={m.imageUrl} alt={m.name} className="h-10 w-10 object-cover rounded-lg border border-slate-200 dark:border-slate-800 shadow-sm" />
+                            ) : (
+                              <div className="h-10 w-10 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800 flex items-center justify-center text-[10px] text-slate-400 dark:text-slate-600 font-bold font-sans">
+                                ไม่มีรูป
+                              </div>
+                            )}
+                          </div>
+                        </td>
                         <td className="p-3 font-bold text-slate-800 dark:text-white">{m.name}</td>
                         <td className="p-3 text-slate-500">{m.category}</td>
                         <td className="p-3 text-center font-mono">{m.thickness}</td>
@@ -5870,70 +6787,309 @@ export default function App() {
                         <td className="p-3 text-right font-mono font-bold">{m.costPerSheet.toLocaleString()} ฿</td>
                         <td className="p-3 text-center font-mono">{m.wastePercentage}%</td>
                         <td className="p-3 text-slate-400 font-semibold">{m.supplier}</td>
+                        <td className="p-3 text-center">
+                          <div className="flex items-center justify-center gap-1">
+                            <button
+                              onClick={() => setEditingMainMaterial(m)}
+                              className="text-[10px] bg-slate-150 hover:bg-slate-250 dark:bg-slate-800 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-300 font-bold px-2 py-1 rounded transition-all"
+                            >
+                              แก้ไข
+                            </button>
+                            <button
+                              onClick={() => {
+                                if (confirm(`คุณต้องการลบวัสดุ "${m.name}" ใช่หรือไม่?`)) {
+                                  setMaterials(materials.filter(x => x.id !== m.id));
+                                }
+                              }}
+                              className="text-[10px] text-danger hover:underline font-bold px-1"
+                            >
+                              ลบ
+                            </button>
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             </div>
+            </div>
           )}
 
           {/* TABS: HARDWARE LIBRARY */}
           {activeTab === 'hardware' && (
-            <div className="bg-white dark:bg-card-dark rounded-xl border border-slate-200 dark:border-slate-800/80 shadow-sm p-6 space-y-4">
-              <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800">
-                <div>
-                  <h3 className="font-extrabold text-slate-800 dark:text-white text-base">คลังอุปกรณ์ฮาร์ดแวร์ฟิตติ้ง (Hardware Fitting Library)</h3>
-                  <p className="text-xs text-slate-400">รวบรวมอุปกรณ์บานพับ รางลิ้นชัก ปุ่มจับ แบรนด์ Blum, Hafele, Hettich</p>
+            <div className="space-y-6">
+              {/* Header section */}
+              <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-950 dark:from-slate-950 dark:via-card-dark dark:to-slate-900 border border-slate-200 dark:border-slate-800/80 rounded-2xl p-6 relative overflow-hidden shadow-luxury flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-left text-white">
+                <div className="absolute right-0 top-0 -mt-10 -mr-10 w-32 h-32 rounded-full bg-accent/5 blur-2xl pointer-events-none" />
+                <div className="space-y-1 relative z-10">
+                  <h3 className="font-extrabold text-base tracking-tight text-white flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
+                    คลังอุปกรณ์ฮาร์ดแวร์ฟิตติ้ง (Hardware Fitting Library)
+                  </h3>
+                  <p className="text-xs text-slate-355 font-medium">รวบรวมอุปกรณ์บานพับ รางลิ้นชัก ปุ่มจับ แบรนด์ Blum, Hafele, Hettich</p>
                 </div>
-                <button className="flex items-center gap-1 bg-accent hover:bg-accent-dark text-slate-900 px-3 py-1.5 rounded-lg text-xs font-bold">
-                  <Plus className="h-3.5 w-3.5" /> เพิ่มฮาร์ดแวร์ใหม่
+                <button 
+                  onClick={() => {
+                    setEditingMainHardware({
+                      id: 'hw-custom-' + Date.now(),
+                      code: 'HW-NEW',
+                      brand: 'Blum',
+                      name: '',
+                      sku: 'SKU-NEW',
+                      cost: 150,
+                      supplier: 'PP Fittings',
+                      installationTime: 15,
+                      compatibility: 'ตู้เสื้อผ้า & Walk-in Closet'
+                    });
+                  }}
+                  className="relative z-10 flex items-center gap-1.5 bg-accent hover:bg-accent-dark text-slate-955 px-4.5 py-2.5 rounded-xl text-xs font-black shadow-luxury transition-all w-full md:w-auto justify-center"
+                >
+                  <Plus className="h-4 w-4" /> เพิ่มฮาร์ดแวร์ใหม่
                 </button>
               </div>
+
+              <div className="bg-white dark:bg-card-dark rounded-xl border border-slate-200 dark:border-slate-800/80 shadow-sm p-6 space-y-4">
+
+              {/* Hardware Editor (Inline Box) inside Settings Hardware Fitting Library */}
+              {editingMainHardware && (
+                <div className="bg-slate-50 dark:bg-slate-900/60 p-4 rounded-xl border border-accent/35 space-y-3 text-xs mb-4 text-left">
+                  <div className="flex justify-between items-center pb-2 border-b dark:border-slate-800">
+                    <h5 className="font-bold text-accent">
+                      {hardwareList.some(h => h.id === editingMainHardware.id) ? '🔧 แก้ไขข้อมูลอุปกรณ์' : '➕ เพิ่มฮาร์ดแวร์ใหม่'}
+                    </h5>
+                    <button onClick={() => setEditingMainHardware(null)} className="text-[10px] text-slate-400 hover:text-slate-205 font-bold">ยกเลิก [X]</button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-400 font-bold block">ชื่ออุปกรณ์</label>
+                      <input 
+                        type="text" 
+                        value={editingMainHardware.name} 
+                        onChange={(e) => setEditingMainHardware({ ...editingMainHardware, name: e.target.value })} 
+                        className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-400 font-bold block">แบรนด์</label>
+                      <input 
+                        type="text" 
+                        value={editingMainHardware.brand} 
+                        onChange={(e) => setEditingMainHardware({ ...editingMainHardware, brand: e.target.value })} 
+                        className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-400 font-bold block">ราคาต่อหน่วย (฿)</label>
+                      <input 
+                        type="number" 
+                        value={editingMainHardware.cost} 
+                        onChange={(e) => setEditingMainHardware({ ...editingMainHardware, cost: parseFloat(e.target.value) || 0 })} 
+                        className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-400 font-bold block">รหัสสินค้า / SKU</label>
+                      <input 
+                        type="text" 
+                        value={editingMainHardware.sku} 
+                        onChange={(e) => setEditingMainHardware({ ...editingMainHardware, sku: e.target.value })} 
+                        className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-400 font-bold block">ผู้จัดจำหน่าย (Supplier)</label>
+                      <input 
+                        type="text" 
+                        value={editingMainHardware.supplier} 
+                        onChange={(e) => setEditingMainHardware({ ...editingMainHardware, supplier: e.target.value })} 
+                        className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-400 font-bold block">รหัสระบบ (Code)</label>
+                      <input 
+                        type="text" 
+                        value={editingMainHardware.code} 
+                        onChange={(e) => setEditingMainHardware({ ...editingMainHardware, code: e.target.value })} 
+                        className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[10px] text-slate-400 font-bold block">เวลาติดตั้ง (นาที)</label>
+                      <input 
+                        type="number" 
+                        value={editingMainHardware.installationTime} 
+                        onChange={(e) => setEditingMainHardware({ ...editingMainHardware, installationTime: parseInt(e.target.value) || 0 })} 
+                        className="w-full bg-white dark:bg-slate-800 border dark:border-slate-700 rounded px-2.5 py-1.5 dark:text-white focus:outline-none"
+                      />
+                    </div>
+
+                    {/* Image Selector Grid Item */}
+                    <div className="space-y-1 col-span-1 sm:col-span-2">
+                      <label className="text-[10px] text-slate-400 font-bold block">รูปภาพประกอบอุปกรณ์</label>
+                      <div className="flex items-center gap-2 bg-white dark:bg-slate-800 border dark:border-slate-700 rounded p-1">
+                        {editingMainHardware.imageUrl ? (
+                          <div className="relative h-7 w-7 border rounded overflow-hidden flex-shrink-0">
+                            <img src={editingMainHardware.imageUrl} alt="Preview" className="h-full w-full object-cover" />
+                            <button 
+                              type="button" 
+                              onClick={() => setEditingMainHardware({ ...editingMainHardware, imageUrl: undefined })}
+                              className="absolute inset-0 bg-red-655/80 text-white text-[8px] font-bold flex items-center justify-center opacity-0 hover:opacity-100 transition-opacity"
+                            >
+                              ลบภาพ
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="h-7 w-7 bg-slate-100 dark:bg-slate-900 border rounded flex items-center justify-center text-[8px] text-slate-400 font-bold flex-shrink-0">
+                            ไม่มี
+                          </div>
+                        )}
+                        
+                        <label className="cursor-pointer bg-slate-900 text-white dark:bg-slate-800 border dark:border-slate-700 px-2 py-1 rounded text-[10px] font-bold hover:bg-accent hover:text-slate-900 transition-all flex items-center gap-1">
+                          <Upload className="h-3 w-3" /> อัปภาพ
+                          <input 
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const file = e.target.files?.[0];
+                              if (file) {
+                                const reader = new FileReader();
+                                reader.onload = (ev) => {
+                                  setEditingMainHardware({ ...editingMainHardware, imageUrl: ev.target?.result as string });
+                                };
+                                reader.readAsDataURL(file);
+                              }
+                            }}
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const url = prompt('ระบุ URL ของรูปภาพฟิตติ้งภายนอก:', editingMainHardware.imageUrl || '');
+                            if (url !== null) {
+                              setEditingMainHardware({ ...editingMainHardware, imageUrl: url || undefined });
+                            }
+                          }}
+                          className="bg-slate-100 hover:bg-slate-205 dark:bg-slate-800 text-slate-750 dark:text-slate-350 px-2 py-1 rounded border dark:border-slate-700 text-[10px] font-bold transition-all flex items-center gap-1"
+                        >
+                          <Link2 className="h-3 w-3" /> URL
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1 flex items-end">
+                      <button
+                        onClick={() => {
+                          if (!editingMainHardware.name) {
+                            alert('กรุณากรอกชื่ออุปกรณ์');
+                            return;
+                          }
+                          setHardwareList(prev => {
+                            const exists = prev.some(h => h.id === editingMainHardware.id);
+                            if (exists) {
+                              return prev.map(h => h.id === editingMainHardware.id ? editingMainHardware : h);
+                            } else {
+                              return [...prev, editingMainHardware];
+                            }
+                          });
+                          setEditingMainHardware(null);
+                          alert('บันทึกข้อมูลอุปกรณ์สำเร็จเรียบร้อย!');
+                        }}
+                        className="w-full bg-accent hover:bg-accent-dark text-slate-900 font-bold py-1.5 rounded-lg transition-all"
+                      >
+                        บันทึกอุปกรณ์
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
 
               <div className="overflow-x-auto text-xs">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="bg-slate-50 dark:bg-slate-900/60 text-slate-400 font-extrabold border-b border-slate-100 dark:border-slate-800">
                       <th className="p-3">รหัส</th>
+                      <th className="p-3 text-center">รูปภาพ</th>
                       <th className="p-3">แบรนด์</th>
                       <th className="p-3">ชื่อสินค้าอุปกรณ์</th>
                       <th className="p-3">SKU</th>
                       <th className="p-3 text-right">ราคาต่อตัว (฿)</th>
                       <th className="p-3 text-center">เวลาติดตั้ง (นาที)</th>
                       <th className="p-3">ซัพพลายเออร์</th>
+                      <th className="p-3 text-center">จัดการ</th>
                     </tr>
                   </thead>
                   <tbody>
                     {hardwareList.map(h => (
                       <tr key={h.id} className="border-b border-slate-100 dark:border-slate-800/80 hover:bg-slate-50/50">
                         <td className="p-3 font-mono font-bold text-accent">{h.code}</td>
+                        <td className="p-3 text-center">
+                          <div className="flex items-center justify-center">
+                            {h.imageUrl ? (
+                              <img src={h.imageUrl} alt={h.name} className="h-10 w-10 object-cover rounded-lg border border-slate-200 dark:border-slate-800 shadow-sm" />
+                            ) : (
+                              <div className="h-10 w-10 rounded-lg bg-slate-100 dark:bg-slate-900 border border-slate-200/50 dark:border-slate-800 flex items-center justify-center text-[10px] text-slate-400 dark:text-slate-600 font-bold font-sans">
+                                ไม่มีรูป
+                              </div>
+                            )}
+                          </div>
+                        </td>
                         <td className="p-3 font-extrabold text-slate-800 dark:text-white">{h.brand}</td>
                         <td className="p-3 font-bold text-slate-700 dark:text-slate-300">{h.name}</td>
                         <td className="p-3 font-mono text-slate-400">{h.sku}</td>
                         <td className="p-3 text-right font-mono font-bold">{h.cost.toLocaleString()} ฿</td>
                         <td className="p-3 text-center font-mono">{h.installationTime}</td>
                         <td className="p-3 text-slate-400 font-semibold">{h.supplier}</td>
+                        <td className="p-3 text-center">
+                          <div className="flex items-center justify-center gap-1">
+                            <button
+                              onClick={() => setEditingMainHardware(h)}
+                              className="text-[10px] bg-slate-150 hover:bg-slate-250 dark:bg-slate-800 dark:hover:bg-slate-750 text-slate-700 dark:text-slate-300 font-bold px-2 py-1 rounded transition-all"
+                            >
+                              แก้ไข
+                            </button>
+                            <button
+                              onClick={() => {
+                                if (confirm(`คุณต้องการลบอุปกรณ์ "${h.name}" ใช่หรือไม่?`)) {
+                                  setHardwareList(hardwareList.filter(x => x.id !== h.id));
+                                }
+                              }}
+                              className="text-[10px] text-danger hover:underline font-bold px-1"
+                            >
+                              ลบ
+                            </button>
+                          </div>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
             </div>
+            </div>
           )}
 
           {/* TABS: FORMULAS ENGINE CONFIG */}
           {activeTab === 'formulas' && (
-            <div className="bg-white dark:bg-card-dark rounded-xl border border-slate-200 dark:border-slate-800/80 shadow-sm p-6 space-y-4">
-              <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800">
-                <div>
-                  <h3 className="font-extrabold text-slate-800 dark:text-white text-base">เครื่องมือแก้ไขสูตรพลวัต (Rule Formula Configurator)</h3>
-                  <p className="text-xs text-slate-400">ผูกตัวแปรการตัดและค่าแรงช่างกับจำนวนแผ่นไม้ที่วางจัดเรียงจริงเพื่อคำนวณราคาแบบ Real-time</p>
+            <div className="space-y-6">
+              {/* Header section */}
+              <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-950 dark:from-slate-950 dark:via-card-dark dark:to-slate-900 border border-slate-200 dark:border-slate-800/80 rounded-2xl p-6 relative overflow-hidden shadow-luxury flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-left text-white">
+                <div className="absolute right-0 top-0 -mt-10 -mr-10 w-32 h-32 rounded-full bg-accent/5 blur-2xl pointer-events-none" />
+                <div className="space-y-1 relative z-10">
+                  <h3 className="font-extrabold text-base tracking-tight text-white flex items-center gap-2">
+                    <span className="h-2 w-2 rounded-full bg-accent animate-pulse" />
+                    เครื่องมือแก้ไขสูตรพลวัต (Rule Formula Configurator)
+                  </h3>
+                  <p className="text-xs text-slate-355 font-medium">ผูกตัวแปรการตัดและค่าแรงช่างกับจำนวนแผ่นไม้ที่วางจัดเรียงจริงเพื่อคำนวณราคาแบบ Real-time</p>
                 </div>
-                <button className="flex items-center gap-1 bg-accent hover:bg-accent-dark text-slate-900 px-3 py-1.5 rounded-lg text-xs font-bold">
-                  <Plus className="h-3.5 w-3.5" /> สร้างกฎการคำนวณใหม่
+                <button className="relative z-10 flex items-center gap-1.5 bg-accent hover:bg-accent-dark text-slate-955 px-4.5 py-2.5 rounded-xl text-xs font-black shadow-luxury transition-all w-full md:w-auto justify-center">
+                  <Plus className="h-4 w-4" /> สร้างกฎการคำนวณใหม่
                 </button>
               </div>
+
+              <div className="bg-white dark:bg-card-dark rounded-xl border border-slate-200 dark:border-slate-800/80 shadow-sm p-6 space-y-4">
 
               <div className="space-y-4 text-xs">
                 {formulas.map(f => (
@@ -5960,6 +7116,7 @@ export default function App() {
                   </div>
                 ))}
               </div>
+            </div>
             </div>
           )}
 
@@ -6184,6 +7341,500 @@ export default function App() {
         </div>
       )}
 
+      {/* PROJECT HEADING EDIT MODAL */}
+      {isEditingProjectHeading && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-card-dark rounded-xl border border-slate-200 dark:border-slate-800 w-full max-w-md shadow-luxury p-5 space-y-4 text-left">
+            <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800">
+              <span className="text-xs font-extrabold text-slate-800 dark:text-white uppercase flex items-center gap-1.5">
+                <Sparkles className="h-3.5 w-3.5 text-accent animate-pulse" />
+                แก้ไขหัวข้อข้อมูลเอกสาร BOQ
+              </span>
+              <button 
+                onClick={() => setIsEditingProjectHeading(false)}
+                className="text-xs text-slate-400 hover:text-slate-650"
+              >
+                ปิดออก
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-450 uppercase">ชื่อโครงการ</label>
+                <input 
+                  type="text"
+                  value={newProjectName}
+                  onChange={(e) => setNewProjectName(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-850 dark:text-white focus:outline-none focus:ring-1 focus:ring-accent font-semibold"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-450 uppercase">ชื่อลูกค้า</label>
+                <input 
+                  type="text"
+                  value={newProjectCustomerName}
+                  onChange={(e) => setNewProjectCustomerName(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-850 dark:text-white focus:outline-none focus:ring-1 focus:ring-accent font-semibold"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-450 uppercase">ห้อง / ตำแหน่งติดตั้ง</label>
+                <input 
+                  type="text"
+                  value={newProjectRoomName}
+                  onChange={(e) => setNewProjectRoomName(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-850 dark:text-white focus:outline-none focus:ring-1 focus:ring-accent font-semibold"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold text-slate-455 uppercase">สถานะโครงการ</label>
+                <select
+                  value={newProjectStatus}
+                  onChange={(e) => setNewProjectStatus(e.target.value as any)}
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-850 dark:text-white focus:outline-none focus:ring-1 focus:ring-accent font-bold"
+                >
+                  <option value="draft">แบบร่าง (Draft)</option>
+                  <option value="sent">ส่งเสนอราคาแล้ว (Sent)</option>
+                  <option value="approved">อนุมัติผลิตแล้ว (Approved)</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <button 
+                onClick={() => setIsEditingProjectHeading(false)}
+                className="bg-slate-100 hover:bg-slate-205 dark:bg-slate-800 hover:dark:bg-slate-750 text-slate-700 dark:text-slate-305 px-4 py-2 rounded-lg text-xs font-bold transition-all"
+              >
+                ยกเลิก
+              </button>
+              <button 
+                onClick={() => {
+                  if (!newProjectName || !newProjectCustomerName) {
+                    alert('กรุณากรอกข้อมูลให้ครบถ้วน');
+                    return;
+                  }
+                  const updatedProjects = projects.map(p => {
+                    if (p.id === selectedProjectId) {
+                      const updated = {
+                        ...p,
+                        name: newProjectName,
+                        customerName: newProjectCustomerName,
+                        roomName: newProjectRoomName,
+                        status: newProjectStatus
+                      };
+                      if (firebaseDb) {
+                        uploadToFirestore(firebaseDb, 'projects', p.id, updated)
+                          .catch(err => console.error('Firestore save project failed:', err));
+                      }
+                      return updated;
+                    }
+                    return p;
+                  });
+                  setProjects(updatedProjects);
+                  setIsEditingProjectHeading(false);
+                  alert('แก้ไขข้อมูลหัวข้อ BOQ สำเร็จเรียบร้อย!');
+                }}
+                className="bg-accent hover:bg-accent-dark text-slate-900 px-4 py-2 rounded-lg text-xs font-black transition-all shadow-luxury"
+              >
+                บันทึกหัวข้อข้อมูล
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* BARCODE SCANNER SIMULATION MODAL */}
+      {isScanningPanel && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4 text-left">
+          <div className="bg-white dark:bg-card-dark rounded-xl border border-slate-200 dark:border-slate-800 w-full max-w-md shadow-luxury p-5 space-y-4">
+            <style>{`
+              @keyframes scan-laser {
+                0% { transform: translateY(0); }
+                50% { transform: translateY(140px); }
+                100% { transform: translateY(0); }
+              }
+              .laser-line {
+                animation: scan-laser 2.5s ease-in-out infinite;
+              }
+            `}</style>
+
+            <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800">
+              <span className="text-xs font-extrabold text-slate-800 dark:text-white uppercase flex items-center gap-1.5">
+                <ScanLine className="h-4 w-4 text-accent animate-pulse" />
+                เครื่องสแกนบาร์โค้ดจำลอง (Barcode Scanner Simulator)
+              </span>
+              <button 
+                onClick={() => setIsScanningPanel(false)}
+                className="text-xs text-slate-400 hover:text-slate-650"
+              >
+                ปิดหน้าต่าง
+              </button>
+            </div>
+
+            {/* Neon Barcode Target Area */}
+            <div className="relative h-40 bg-slate-900 rounded-xl border border-slate-850 overflow-hidden flex flex-col items-center justify-center p-4">
+              {/* Target Aim Corner Brackets */}
+              <div className="absolute top-3 left-3 w-4 h-4 border-t-2 border-l-2 border-accent" />
+              <div className="absolute top-3 right-3 w-4 h-4 border-t-2 border-r-2 border-accent" />
+              <div className="absolute bottom-3 left-3 w-4 h-4 border-b-2 border-l-2 border-accent" />
+              <div className="absolute bottom-3 right-3 w-4 h-4 border-b-2 border-r-2 border-accent" />
+
+              {/* Barcode Graphic */}
+              <div className="w-48 h-16 flex items-center justify-between opacity-80 mt-2">
+                {[2, 4, 1, 3, 2, 5, 1, 2, 4, 1, 3, 2, 1, 5, 2, 3, 1, 4, 2].map((w, i) => (
+                  <div key={i} className="h-full bg-white" style={{ width: `${w * 2}px` }} />
+                ))}
+              </div>
+              <span className="text-[10px] font-mono text-slate-400 font-bold mt-2 tracking-wider">
+                {selectedPanelId || 'SELECT_PANEL_BARCODE'}
+              </span>
+
+              {/* Animated Laser Line */}
+              <div className="absolute top-3 left-4 right-4 h-0.5 bg-danger shadow-[0_0_8px_#ef4444] laser-line pointer-events-none" />
+            </div>
+
+            {/* Controller Selector & Status Updater */}
+            {(() => {
+              const allPanels = optimizationSheets.flatMap(sheet => 
+                sheet.placedPanels.map(panel => ({
+                  ...panel,
+                  sheetId: sheet.sheetId,
+                  materialName: sheet.materialName
+                }))
+              );
+
+              const handleSimulateScan = (status: 'cut' | 'banded' | 'assembled') => {
+                const target = allPanels.find(p => p.id === selectedPanelId);
+                if (!target) return;
+                
+                playBeepSound();
+                setPanelStatuses(prev => ({ ...prev, [selectedPanelId]: status }));
+                
+                const now = new Date().toLocaleTimeString('th-TH');
+                const label = status === 'cut' ? 'ตัดไม้แล้ว' : status === 'banded' ? 'ติดขอบแล้ว' : 'ประกอบชิ้นงานแล้ว';
+                
+                setScanLog(prev => [
+                  { id: target.id, name: target.name, status: label, time: now },
+                  ...prev.slice(0, 4) // Keep latest 5 logs
+                ]);
+              };
+
+              return (
+                <div className="space-y-4">
+                  <div className="space-y-1.5">
+                    <label className="text-[10px] font-extrabold text-slate-400 uppercase">เลือกชิ้นงานที่จะยิงบาร์โค้ด</label>
+                    <select
+                      value={selectedPanelId}
+                      onChange={(e) => setSelectedPanelId(e.target.value)}
+                      className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-2.5 text-xs text-slate-800 dark:text-white font-bold focus:outline-none focus:ring-1 focus:ring-accent"
+                    >
+                      {allPanels.map(p => (
+                        <option key={p.id} value={p.id}>
+                          {p.id} - {p.name} ({p.w}x{p.h} มม.)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Actions Grid */}
+                  <div className="grid grid-cols-3 gap-2">
+                    <button
+                      onClick={() => handleSimulateScan('cut')}
+                      className="bg-blue-600 hover:bg-blue-700 text-white font-bold py-2 rounded-lg text-xs transition-all shadow-sm"
+                    >
+                      ตัดสำเร็จ (CUT)
+                    </button>
+                    <button
+                      onClick={() => handleSimulateScan('banded')}
+                      className="bg-purple-600 hover:bg-purple-700 text-white font-bold py-2 rounded-lg text-xs transition-all shadow-sm"
+                    >
+                      ติดขอบสำเร็จ
+                    </button>
+                    <button
+                      onClick={() => handleSimulateScan('assembled')}
+                      className="bg-success hover:bg-success-dark text-slate-905 font-extrabold py-2 rounded-lg text-xs transition-all shadow-sm"
+                    >
+                      ประกอบสำเร็จ
+                    </button>
+                  </div>
+
+                  {/* Log console */}
+                  {scanLog.length > 0 && (
+                    <div className="p-3 bg-slate-900 rounded-lg border border-slate-800 text-[10px] font-mono text-slate-400 space-y-1.5 text-left">
+                      <span className="text-slate-500 font-bold block mb-1">LOGS CONSOLE - ผลสแกนบาร์โค้ดล่าสุด</span>
+                      {scanLog.map((log, i) => (
+                        <div key={i} className="flex justify-between items-center text-slate-355">
+                          <span>[{log.time}] {log.id} ({log.name})</span>
+                          <span className="text-success font-bold">→ {log.status}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
+            <div className="flex justify-end pt-2 border-t border-slate-100 dark:border-slate-800">
+              <button 
+                onClick={() => setIsScanningPanel(false)}
+                className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 hover:dark:bg-slate-750 text-slate-700 dark:text-slate-300 px-4 py-2 rounded-lg text-xs font-bold transition-all"
+              >
+                เสร็จสิ้นการสแกน
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TEMPLATE EDIT / CREATE MODAL */}
+      {isEditingTplModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-card-dark rounded-xl border border-slate-200 dark:border-slate-800 w-full max-w-md shadow-luxury p-5 space-y-4 text-left">
+            <div className="flex justify-between items-center pb-2 border-b border-slate-100 dark:border-slate-800">
+              <span className="text-xs font-extrabold text-slate-800 dark:text-white uppercase flex items-center gap-1.5 font-sans">
+                <Sparkles className="h-4 w-4 text-accent animate-pulse" />
+                {isCreatingNewTpl ? 'ออกแบบ Template ใหม่' : 'แก้ไขข้อมูลและสเปกแม่แบบเฟอร์นิเจอร์'}
+              </span>
+              <button 
+                onClick={() => setIsEditingTplModalOpen(false)}
+                className="text-xs text-slate-400 hover:text-slate-655"
+              >
+                ปิดหน้าต่าง
+              </button>
+            </div>
+
+            <div className="space-y-3.5 text-xs font-semibold">
+              {/* Template Name */}
+              <div className="space-y-1">
+                <label className="text-[10px] font-extrabold text-slate-400 uppercase">ชื่อโมเดลแม่แบบ (Template Name)</label>
+                <input 
+                  type="text"
+                  value={newTplName}
+                  onChange={(e) => setNewTplName(e.target.value)}
+                  placeholder="เช่น ตู้เสื้อผ้า Walk-in closet บานกระจก"
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-2.5 text-slate-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-accent"
+                />
+              </div>
+
+              {/* Template Category */}
+              <div className="space-y-1">
+                <label className="text-[10px] font-extrabold text-slate-400 uppercase">หมวดหมู่หลัก (Category)</label>
+                <select
+                  value={newTplCategory}
+                  onChange={(e) => setNewTplCategory(e.target.value)}
+                  className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-2.5 text-slate-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-accent font-bold"
+                >
+                  <option value="ตู้เสื้อผ้า & Walk-in Closet">ตู้เสื้อผ้า & Walk-in Closet</option>
+                  <option value="ห้องครัว & Pantry">ห้องครัว & Pantry</option>
+                  <option value="ตู้วางทีวี & ตู้โชว์">ตู้วางทีวี & ตู้โชว์</option>
+                  <option value="เคาน์เตอร์บริการ & Counter">เคาน์เตอร์บริการ & Counter</option>
+                  <option value="โต๊ะทำงาน & ตู้เอกสาร">โต๊ะทำงาน & ตู้เอกสาร</option>
+                  <option value="โต๊ะแป้ง & ตู้ห้องน้ำ">โต๊ะแป้ง & ตู้ห้องน้ำ</option>
+                  <option value="เตียง & แผงหัวเตียง">เตียง & แผงหัวเตียง</option>
+                  <option value="มินิบาร์ & ตู้ไวน์">มินิบาร์ & ตู้ไวน์</option>
+                  <option value="เฟอร์นิเจอร์สั่งทำพิเศษ">เฟอร์นิเจอร์สั่งทำพิเศษ</option>
+                </select>
+              </div>
+
+              {/* Dimensions Input Grid */}
+              <div className="grid grid-cols-3 gap-2">
+                <div className="space-y-1">
+                  <label className="text-[10px] font-extrabold text-slate-400 uppercase">กว้างเริ่มต้น (W)</label>
+                  <input 
+                    type="number"
+                    value={newTplW || ''}
+                    onChange={(e) => setNewTplW(parseInt(e.target.value) || 0)}
+                    placeholder="W (มม.)"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-2 text-center text-slate-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-accent"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-extrabold text-slate-400 uppercase">สูงเริ่มต้น (H)</label>
+                  <input 
+                    type="number"
+                    value={newTplH || ''}
+                    onChange={(e) => setNewTplH(parseInt(e.target.value) || 0)}
+                    placeholder="H (มม.)"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-2 text-center text-slate-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-accent"
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] font-extrabold text-slate-400 uppercase">ลึกเริ่มต้น (D)</label>
+                  <input 
+                    type="number"
+                    value={newTplD || ''}
+                    onChange={(e) => setNewTplD(parseInt(e.target.value) || 0)}
+                    placeholder="D (มม.)"
+                    className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg p-2 text-center text-slate-800 dark:text-white focus:outline-none focus:ring-1 focus:ring-accent"
+                  />
+                </div>
+              </div>
+
+              {/* Template Image Specifier Panel */}
+              <div className="space-y-2 border border-slate-100 dark:border-slate-800 p-3.5 rounded-xl bg-slate-50/50 dark:bg-slate-900/40">
+                <span className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider block">สเปกรูปภาพหรือสัญลักษณ์กล่อง</span>
+                
+                {/* Image Preview inside modal */}
+                {newTplImg && (
+                  <div className="h-24 bg-slate-100 dark:bg-slate-900 rounded-lg border flex items-center justify-center relative overflow-hidden mb-2">
+                    {newTplImg.startsWith('http') || newTplImg.startsWith('/') || newTplImg.startsWith('data:image') || newTplImg.startsWith('blob:') || newTplImg.includes('.') ? (
+                      <img src={newTplImg} alt="Preview" className="h-full w-full object-cover" />
+                    ) : (
+                      (() => {
+                        const Icon = iconMap[newTplImg] || Hammer;
+                        return <LuxuryIcon icon={Icon} size="xl" variant="gold" />;
+                      })()
+                    )}
+                    <button
+                      onClick={() => setNewTplImg('')}
+                      className="absolute top-1 right-1 bg-danger text-white text-[9px] font-bold px-1.5 py-0.5 rounded hover:bg-red-700 shadow"
+                    >
+                      ลบภาพ
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex gap-2">
+                  {/* File Upload Selector */}
+                  <label className="flex-1 cursor-pointer bg-slate-900 text-white dark:bg-slate-800 border dark:border-slate-700 p-2 rounded-lg font-bold text-center hover:bg-accent hover:text-slate-900 transition-all flex items-center justify-center gap-1">
+                    <Upload className="h-3.5 w-3.5" /> อัปไฟล์ภาพ
+                    <input 
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          const reader = new FileReader();
+                          reader.onload = (ev) => {
+                            setNewTplImg(ev.target?.result as string);
+                          };
+                          reader.readAsDataURL(file);
+                        }
+                      }}
+                    />
+                  </label>
+
+                  {/* URL Prompt */}
+                  <button
+                    onClick={() => {
+                      const url = prompt('ระบุ URL ของรูปภาพภายนอก:', newTplImg.startsWith('http') ? newTplImg : '');
+                      if (url) setNewTplImg(url);
+                    }}
+                    className="flex-1 bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 border dark:border-slate-700 p-2 rounded-lg font-bold text-slate-700 dark:text-slate-300 transition-all flex items-center justify-center gap-1"
+                  >
+                    <Link2 className="h-3.5 w-3.5" /> ระบุ URL
+                  </button>
+
+                  {/* Lucide selector */}
+                  <select
+                    value={newTplImg.startsWith('http') || newTplImg.startsWith('/') || newTplImg.startsWith('data:image') || newTplImg.startsWith('blob:') || newTplImg.includes('.') ? '' : newTplImg}
+                    onChange={(e) => setNewTplImg(e.target.value)}
+                    className="flex-1 bg-slate-50 dark:bg-slate-800 border dark:border-slate-700 rounded-lg p-2 text-slate-800 dark:text-white font-bold focus:outline-none"
+                  >
+                    <option value="">-- เลือกสัญลักษณ์ --</option>
+                    {Object.keys(iconMap).map(key => (
+                      <option key={key} value={key}>{key}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-between items-center pt-3 border-t border-slate-100 dark:border-slate-800">
+              {/* Delete button (Only for Edit Mode) */}
+              {!isCreatingNewTpl && editingTplObj ? (
+                <button
+                  onClick={() => {
+                    if (confirm(`คุณต้องการลบแม่แบบ "${editingTplObj.name}" ใช่หรือไม่?`)) {
+                      setTemplates(templates.filter(t => t.id !== editingTplObj.id));
+                      
+                      // also remove icon mapping
+                      setTemplateIcons(prev => {
+                        const copy = { ...prev };
+                        delete copy[editingTplObj.id];
+                        return copy;
+                      });
+                      
+                      setIsEditingTplModalOpen(false);
+                      alert('ลบแม่แบบสำเร็จเรียบร้อย!');
+                    }
+                  }}
+                  className="bg-danger/10 hover:bg-danger hover:text-white text-danger font-bold px-3 py-2 rounded-lg text-xs transition-all"
+                >
+                  ลบ Template
+                </button>
+              ) : <div />}
+
+              <div className="flex gap-2">
+                <button 
+                  onClick={() => setIsEditingTplModalOpen(false)}
+                  className="bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 hover:dark:bg-slate-750 text-slate-700 dark:text-slate-300 px-4 py-2 rounded-lg text-xs font-bold transition-all"
+                >
+                  ยกเลิก
+                </button>
+                <button 
+                  onClick={() => {
+                    if (!newTplName) {
+                      alert('กรุณากรอกชื่อโมเดลแม่แบบ');
+                      return;
+                    }
+                    if (isCreatingNewTpl) {
+                      const newId = `tpl-custom-${Date.now()}`;
+                      const newTplObj: FurnitureTemplate = {
+                        id: newId,
+                        name: newTplName,
+                        category: newTplCategory,
+                        defaultWidth: newTplW || 3000,
+                        defaultHeight: newTplH || 2400,
+                        defaultDepth: newTplD || 600,
+                        materialIds: ['mat-hmr-16-oak', 'mat-hmr-6-backing'],
+                        hardwareIds: [{ hardwareId: 'hw-hinge-blum', quantity: 10 }]
+                      };
+                      setTemplates([...templates, newTplObj]);
+                      if (newTplImg) {
+                        setTemplateIcons(prev => ({ ...prev, [newId]: newTplImg }));
+                      }
+                      alert('ออกแบบ Template ใหม่สำเร็จเรียบร้อย!');
+                    } else if (editingTplObj) {
+                      const updated = templates.map(t => {
+                        if (t.id === editingTplObj.id) {
+                          return {
+                            ...t,
+                            name: newTplName,
+                            category: newTplCategory,
+                            defaultWidth: newTplW,
+                            defaultHeight: newTplH,
+                            defaultDepth: newTplD
+                          };
+                        }
+                        return t;
+                      });
+                      setTemplates(updated);
+                      if (newTplImg) {
+                        setTemplateIcons(prev => ({ ...prev, [editingTplObj.id]: newTplImg }));
+                      } else {
+                        // Reset/delete image mapping
+                        setTemplateIcons(prev => {
+                          const copy = { ...prev };
+                          delete copy[editingTplObj.id];
+                          return copy;
+                        });
+                      }
+                      alert('บันทึกการเปลี่ยนแปลงและอัปเดตรูปภาพเรียบร้อย!');
+                    }
+                    setIsEditingTplModalOpen(false);
+                  }}
+                  className="bg-accent hover:bg-accent-dark text-slate-900 px-4 py-2 rounded-lg text-xs font-black transition-all shadow-luxury"
+                >
+                  บันทึกข้อมูล
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      
       {/* COMMAND PALETTE POPUP */}
       {showCommandPalette && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">

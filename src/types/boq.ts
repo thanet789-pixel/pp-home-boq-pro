@@ -13,6 +13,7 @@ export interface Material {
   texture: string;
   color: string;
   status: 'active' | 'inactive';
+  imageUrl?: string;
 }
 
 export interface Hardware {
@@ -25,6 +26,7 @@ export interface Hardware {
   supplier: string;
   installationTime: number; // in minutes
   compatibility: string;
+  imageUrl?: string;
 }
 
 export interface FormulaConfig {

@@ -3,7 +3,7 @@ import {
   LayoutDashboard, FolderKanban, Users2, Layers, Wrench, 
   Settings2, ReceiptText, BarChart3, Settings, Moon, Sun, 
   HelpCircle, Sparkles, BookOpen, Calculator, CircleDollarSign,
-  X
+  X, Scissors
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -13,25 +13,46 @@ interface SidebarProps {
   setDarkMode: (val: boolean) => void;
   isOpen: boolean;
   onClose: () => void;
+  userRole?: 'admin' | 'designer' | 'production';
 }
 
-export default function Sidebar({ activeTab, setActiveTab, darkMode, setDarkMode, isOpen, onClose }: SidebarProps) {
-  const menuItems = [
-    { id: 'dashboard', name: 'Dashboard', icon: LayoutDashboard },
-    { id: 'projects', name: 'โครงการ', icon: FolderKanban },
-    { id: 'customers', name: 'ลูกค้า', icon: Users2 },
-    { id: 'boq-builder', name: 'BOQ Builder', icon: Calculator, badge: 'PRO' },
-    { id: 'templates', name: 'Template Library', icon: BookOpen },
-    { id: 'materials', name: 'วัสดุ (Materials)', icon: Layers },
-    { id: 'hardware', name: 'อุปกรณ์ (Hardware)', icon: Wrench },
-    { id: 'formulas', name: 'สูตรคำนวณ (Formula)', icon: Settings2 },
-    { id: 'quotations', name: 'ใบเสนอราคา', icon: ReceiptText },
-    { id: 'reports', name: 'รายงาน', icon: BarChart3 },
-    { id: 'settings', name: 'การตั้งค่า', icon: Settings },
+export default function Sidebar({ activeTab, setActiveTab, darkMode, setDarkMode, isOpen, onClose, userRole = 'admin' }: SidebarProps) {
+  const rawMenuItems = [
+    { id: 'dashboard', name: 'Dashboard', icon: LayoutDashboard, section: 'core' },
+    { id: 'projects', name: 'โครงการ (Projects)', icon: FolderKanban, section: 'core' },
+    { id: 'customers', name: 'ทะเบียนลูกค้า', icon: Users2, section: 'core' },
+    { id: 'boq-builder', name: 'BOQ Builder', icon: Calculator, badge: 'PRO', section: 'core' },
+    
+    { id: 'cutting-list', name: 'แผนผังตัดบอร์ด (CNC)', icon: Scissors, section: 'factory' },
+    { id: 'templates', name: 'Template Library', icon: BookOpen, section: 'factory' },
+    { id: 'materials', name: 'คลังแผ่นไม้ดิบ', icon: Layers, section: 'factory' },
+    { id: 'hardware', name: 'คลังฟิตติ้งฮาร์ดแวร์', icon: Wrench, section: 'factory' },
+    { id: 'formulas', name: 'สูตรคำนวณวัสดุ', icon: Settings2, section: 'factory' },
+    
+    { id: 'quotations', name: 'ใบเสนอราคา & สัญญา', icon: ReceiptText, section: 'office' },
+    { id: 'reports', name: 'รายงานสรุปบริหาร', icon: BarChart3, section: 'office' },
+    { id: 'settings', name: 'การตั้งค่าระบบ', icon: Settings, section: 'office' },
+  ];
+
+  const menuItems = rawMenuItems.filter(item => {
+    if (userRole === 'admin') return true;
+    if (userRole === 'designer') {
+      return ['dashboard', 'projects', 'customers', 'boq-builder', 'cutting-list', 'templates', 'quotations', 'settings'].includes(item.id);
+    }
+    if (userRole === 'production') {
+      return ['dashboard', 'projects', 'cutting-list', 'settings'].includes(item.id);
+    }
+    return true;
+  });
+
+  const sections = [
+    { key: 'core', label: 'ระบบงานคำนวณ & ออกแบบ' },
+    { key: 'factory', label: 'ระบบโรงงาน & สเปกผลิต' },
+    { key: 'office', label: 'เอกสาร & สรุปบริหาร' }
   ];
 
   return (
-    <aside className={`w-64 flex-shrink-0 bg-primary dark:bg-primary-dark text-slate-300 flex flex-col justify-between border-r border-slate-800 transition-all duration-300 ease-in-out fixed lg:static inset-y-0 left-0 z-50 lg:translate-x-0 ${
+    <aside className={`w-64 flex-shrink-0 bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 text-slate-300 flex flex-col justify-between border-r border-slate-800 transition-all duration-300 ease-in-out fixed lg:static inset-y-0 left-0 z-50 lg:translate-x-0 ${
       isOpen ? 'translate-x-0' : '-translate-x-full'
     }`}>
       <div>
@@ -45,7 +66,7 @@ export default function Sidebar({ activeTab, setActiveTab, darkMode, setDarkMode
             />
             <div>
               <h1 className="font-extrabold text-base tracking-tight text-white">PP HOME</h1>
-              <span className="text-xs text-accent font-semibold tracking-widest block -mt-1">BOQ PRO</span>
+              <span className="text-[10px] text-accent font-black tracking-widest block -mt-0.5">BOQ PRO</span>
             </div>
           </div>
           <button 
@@ -55,52 +76,73 @@ export default function Sidebar({ activeTab, setActiveTab, darkMode, setDarkMode
             <X className="h-5 w-5" />
           </button>
         </div>
-
+ 
         {/* Navigation Menu */}
-        <nav className="p-4 space-y-1">
-          {menuItems.map((item) => {
-            const Icon = item.icon;
-            const isActive = activeTab === item.id;
+        <nav className="p-4 space-y-5 text-left">
+          {sections.map((sec) => {
+            const secItems = menuItems.filter(item => item.section === sec.key);
+            if (secItems.length === 0) return null;
             return (
-              <button
-                key={item.id}
-                onClick={() => setActiveTab(item.id)}
-                className={`w-full flex items-center justify-between px-4 py-3 rounded-lg text-sm font-medium transition-all duration-150 ${
-                  isActive
-                    ? 'bg-accent/15 text-accent border-l-4 border-accent pl-3'
-                    : 'hover:bg-slate-800/50 hover:text-white border-l-4 border-transparent'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Icon className={`h-4 w-4 ${isActive ? 'text-accent' : 'text-slate-400'}`} />
-                  <span>{item.name}</span>
-                </div>
-                {item.badge && (
-                  <span className="bg-gradient-to-r from-accent to-accent-light text-primary font-bold text-[10px] px-1.5 py-0.5 rounded shadow">
-                    {item.badge}
-                  </span>
-                )}
-              </button>
+              <div key={sec.key} className="space-y-1.5">
+                <span className="text-[9px] font-black text-slate-500 uppercase tracking-widest px-3 block pb-0.5">
+                  {sec.label}
+                </span>
+                {secItems.map((item) => {
+                  const Icon = item.icon;
+                  const isActive = activeTab === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      onClick={() => setActiveTab(item.id)}
+                      className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-[11px] font-semibold transition-all duration-150 group hover:translate-x-1 ${
+                        isActive
+                          ? 'bg-gradient-to-r from-accent/15 to-accent/5 text-white border-l-4 border-accent pl-2.5 shadow-[inset_1px_0_0_0_rgba(212,175,55,0.15)] font-bold'
+                          : 'text-slate-400 hover:bg-slate-800/40 hover:text-slate-100 border-l-4 border-transparent'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5">
+                        <Icon className={`h-4 w-4 ${isActive ? 'text-accent' : 'text-slate-500 group-hover:text-slate-300'}`} />
+                        <span>{item.name}</span>
+                      </div>
+                      {item.badge && (
+                        <span className="bg-gradient-to-r from-accent to-accent-light text-slate-950 font-black text-[9px] px-1.5 py-0.5 rounded shadow">
+                          {item.badge}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
             );
           })}
         </nav>
       </div>
-
+ 
       {/* User profile and styling controls */}
       <div className="p-4 border-t border-slate-800 space-y-4">
         {/* User Block */}
-        <div className="flex items-center gap-3 p-2 rounded-lg bg-slate-800/30">
+        <div className="flex items-center gap-3 p-2 rounded-lg bg-slate-800/30 text-left">
           <img
-            src="https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=256&auto=format&fit=crop"
-            alt="Admin avatar"
+            src={
+              userRole === 'admin' 
+                ? "https://images.unsplash.com/photo-1534528741775-53994a69daeb?q=80&w=256&auto=format&fit=crop"
+                : userRole === 'designer'
+                  ? "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?q=80&w=256&auto=format&fit=crop"
+                  : "https://images.unsplash.com/photo-1500648767791-00dcc994a43e?q=80&w=256&auto=format&fit=crop"
+            }
+            alt="User avatar"
             className="h-10 w-10 rounded-full border-2 border-accent object-cover"
           />
           <div className="overflow-hidden">
-            <h4 className="text-sm font-semibold text-white truncate">Admin User</h4>
-            <span className="text-xs text-slate-400 font-medium">Super Admin</span>
+            <h4 className="text-sm font-semibold text-white truncate">
+              {userRole === 'admin' ? 'คุณปิยะพงษ์ (Admin)' : userRole === 'designer' ? 'ช่างออกแบบ (Designer)' : 'ช่างฝ่ายผลิต (Production)'}
+            </h4>
+            <span className="text-xs text-slate-400 font-medium">
+              {userRole === 'admin' ? 'ผู้บริหารระบบ / เจ้าของ' : userRole === 'designer' ? 'นักออกแบบบิ้วอิน' : 'ช่างเทคนิค CNC'}
+            </span>
           </div>
         </div>
-
+ 
         {/* Dark Mode Switch */}
         <div className="flex items-center justify-between px-2 pt-2 border-t border-slate-800/50">
           <span className="text-xs font-semibold text-slate-400 flex items-center gap-2">
